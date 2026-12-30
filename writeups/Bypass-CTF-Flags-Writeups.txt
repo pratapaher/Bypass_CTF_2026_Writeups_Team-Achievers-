@@ -1,0 +1,4784 @@
+Bypass CTF flags Writeups 
+Team Achievers 
+
+
+
+1. Firefly Darkroom — BYPASS_CTF{wh47_7h3_l19h7_l3f7_83h1nd}
+
+Challenge file: Firefly_Darkroom.bmp
+Solve scripts: solve_darkroom_1.py, dr_runner.py
+
+Stage 1: Outer SNTRAIL1 Container & Dihedral Differential Panels
+File layout: Parsing the BMP header of Firefly_Darkroom.bmp (bfOffBits = 54, 576×23, 24-bit bottom-up BGR) shows the pixel raster ends at byte 39798, followed by an appended trailer starting with magic SNTRAIL1, a little-endian uint32 JSON length (6529), UTF-8 JSON metadata, and 595487 bytes of ciphertext.
+Panel alignment: The 576×23 image holds 12 horizontal panels (48 columns each: a 23×23 reference exposure, a 2-column gap, and a 23×23 negative exposure). Each negative exposure underwent:
+one of the 8 square dihedral transforms (D_4),
+a cyclic 2D (row, col) shift modulo 23,
+an RGB channel permutation, and
+independent per-channel additive offsets modulo 256.
+Token recovery & decryption: Using the 9 unchanged calibration anchors per panel ([ref_r, ref_c, neg_r, neg_c]), we recovered the unique geometric + color mapping per panel, restored each aligned RGB exposure, and read 40 bits per panel at readout_positions by checking (restored - reference) on channel (row + col) % 3 (+1 → 1, -1 → 0), MSB-first.
+Concatenating the 480 bits gave the 120-character lowercase hex token: bf180f4a1249a7a685af5b9ebcc25cd2c89f4cfbbda65e0f743574b00d8900e1d3a8432a8d19a94411a3ed0a152ac4cdf39b9192b00c1cf343e7bc1e
+Deriving key = SHA256(token.encode("ascii")), generating the keystream via HMAC-SHA256(key, nonce || uint32be(counter)) with nonce = 5da0aa137d8d3a808932133c761a12ff, XOR-decrypting, and zlib-inflating yielded the 653271-byte inner BMP (Firefly_Darkroom_inner.bmp), matching the declared SHA-256 e5f1e4e75a46006e495716901732bbf0ca65494344f7a3351361b707fb0d8ed0.
+Stage 2: Inner BMF3 Dispatch & 18-Packet Chained Archive
+Dispatch extraction: Firefly_Darkroom_inner.bmp is a 256×128 top-down 24-bit BMP (98358 bytes) followed by magic BMF3, a big-endian uint32 control JSON length (742), and 19 length-prefixed ciphertext packets.
+Comparing the left (x = 0..127) and right (x = 128..255) panels at x = 3 + 5*column, y = 4 + 6*row (24 samples per row across 19 rows = 456 bits, XORed with each row's blue-channel calibration bit at x = 1, packed MSB-first) recovered: DISPATCH-90D59F51732F85855AFB79EC7795D639ABC293BECE11DE3D (CRC32 753699916, matching dispatch_crc).
+Chained packet solving: Each packet seq (1..19) decrypts via XOR SHAKE256("SN" || u32be(seq) || previous) + zlib inflate, where previous is the newline-joined canonical answers of the two HTML <article> cases in packet seq - 1. Solving packets 1..18 in dr_runner.py:
+P01: Fragmented Seating (CP-SAT permutation ordering), Projection Calc (CP-SAT 6×6 integer grid with 7 faulty linear masks)
+P02: Calibration Film (cyclic row unshift + 4-bit red-channel nearest-prototype decode), Composite Register (Gaussian elimination over 
+𝐹
+257
+F
+257
+	​
+
+ with RANSAC against 5 single-cell faults)
+P03: Unwritten Parities (GF(2) linear system for 63 missing cells), Walking Survey (2D path search across 8 dihedral rotations/reflections with 7 mismatches)
+P04: Anonymous Scans (3D signed axis permutation + translation voting), Overlapping Export (cyclic fragment unrotation onto 101-cell ring)
+P05: Meridian Ash: Broken Datum (2D frame alignment + RANSAC squared-range triangulation), Network Projection (calibration permutation voting + L1 LP / MILP adjacency recovery)
+P06: Relative Datum (BFS propagation of 3D frame transforms + 3D squared-range solver), Rotated Bit Bus (32-bit permutation + polarity consensus)
+P07: Mosaic of Salt: Damaged Tesserae (7×7 edge-matching with AC-3 + backtracking), Shifted Scanlines (cyclic shift matching with 15 errors)
+P08: Interference Spectrum (CP-SAT min-cost 4-coloring + lex-min tie-breaking), Scarred Inscription (edit-distance alignment + consensus + CRC32 verification)
+P09: Matching Vault (5D signed axis permutation + offset transform + 4-of-5 channel matching), Anonymous Landmarks (2D scaled dihedral consensus)
+P10: Serpentine Film (serpentine row reversal + mask XOR), Glass Orchard: False Plates (24-bit BMP fiducial lattice alignment + LSB channel extraction + combined CRC32)
+P11: Interaction Ghost (CP-SAT regression over feature pairs with 14 faults), Sequence Alignment (DP edit alignment with lex-min tie-breaking)
+P12: Trajectory Forge (kinematic 2D search over velocity/acceleration bounds), Circular Multiplication (circular-convolution inversion over 
+𝐹
+257
+F
+257
+	​
+
+)
+P13: Cold Constellation: Twin Plates (complex similarity fit + KD-tree matching across 1100 catalog stars), Binary Lattice (GF(2) RANSAC affine inversion)
+P14: Phase Mesh (triangle/neighbor modular phase consensus over 
+𝐹
+257
+F
+257
+	​
+
+), Three-Plane Watermark (RGB LSB parity extraction)
+P15: Perspective Survey (exact rational homography RANSAC over 
+𝑄
+Q), Hidden Dendrite (replicate mode denoising + Kruskal ultrametric reconstruction)
+P16: Sheared Codebook (noisy Hamming(7,4) permutation/polarity recovery + deinterleaving), Stripe Morgue (polynomial shard interpolation over 
+𝐹
+257
+F
+257
+	​
+
+ with 2 corrupt shards/group)
+P17: Coupled Placement (CP-SAT quadratic assignment with Manhattan distances), Transposed Bitplanes (bitplane RLE decoding + permutation/polarity inversion)
+P18: Polyform Foundry (CP-SAT exact cover on 9×9 grid with 7 holes and piece anchors), Fracture Plane (interval DP polygon triangulation for 56 vertices)
+Terminal packet: Decrypting packet 19 (dr_p19.html) directly revealed the flag: BYPASS_CTF{wh47_7h3_l19h7_l3f7_83h1nd}
+2. firefly pager — BYPASS_CTF{F0LLOW_THE_C4LL_GR4PH}
+
+Challenge file: firefly_pager.bin (417 bytes, ARM Cortex-M0 Thumb loaded at 0x00000000)
+Analysis / emulation scripts: inspect_pager.py, emulate_pager.py
+
+Static & Dynamic Analysis
+Vector table & entry point:
+Offset 0x00: initial SP = 0x20004000
+Offset 0x04: Reset vector = 0x00000009 (Thumb code at 0x0008)
+0x0008 immediately executes bl #0xf8, then loops at 0x000c (b #0xc).
+Seed setup & decoy routine (0x00f8 → 0x0078):
+0x00f8 allocates 0x6c bytes on the stack and computes the 4-byte seed 0xde, 0xc0, 0xad, 0x42 (0xde, -0x1e, -0x13, -0x6b), packing them into r4 = r0 = 0xdec0ad42.
+It first calls 0x0078(0xdec0ad42, sp + 4), which invokes 0x006e (r0 ^ 0x5a5a5a5a, low byte 0x18) and XORs that constant byte against the 28 bytes at 0x0164 (ZAHYKKG[L^cOJ(V_G\+[(AGHYLPe), producing the decoy string BYPASS_CTF{WR0NG_D3C0Y_PATH} on the stack. That buffer is never referenced again.
+Keystream routine & transmission (0x00f8 → 0x0098 → 0x40000000):
+Next, 0x00f8 calls 0x0098(0xdec0ad42, sp + 0x20):
+Initializes a 4-word state [0xdec0ad42, 0x6f707265, 0x9e3779b9 ^ 0xdec0ad42, 0x61746f72] ("erpo", golden-ratio constant, "rota").
+Runs 4 iterations of the ChaCha-style ARX quarter-round at 0x0018 (using rotl32 at 0x0010 with rotation amounts 16, 12, 8, 7), then outputs 33 keystream bytes into sp + 0x20, applying one more quarter-round after every 4th byte.
+0x00f8 then XORs those 33 keystream bytes with the 33-byte ciphertext at 0x0180 ([pc + 0x24] = 0x0180) into sp + 0x44, writes each byte in a loop to MMIO address 0x40000000 (0x80 << 23), and halts at wfi (0x015c).
+Unicorn verification: Emulating from 0x00000009 with Unicorn (UC_ARCH_ARM, UC_MODE_THUMB) and hooking memory writes to 0x40000000 captured the 33-byte output: BYPASS_CTF{F0LLOW_THE_C4LL_GR4PH}
+
+
+
+Writeup: The Last Witness (250 pts)
+
+Flag: BYPASS_CTF{9a549df95f703b1ba88fcc1f1137edc48697ca629dc99dc12a2ce4c726b2729f}
+
+1. Hardware & Pin-Swapped EPROM Recovery
+
+The netlist board.net describes an 8051 (U1, 12 MHz crystal Y1, EA tied to GND for external code ROM) paired with a 27C256 EPROM (U3), battery-backed SRAM (U4), 4-channel 16-bit ADC (U5), and two PCF8574 I2C expanders (U6, U7) scanning an 8×8 diode matrix (J6).
+
+The 32,768-byte EPROM dump reader.bin had scrambled address and data pins. Using continuity.csv and the 10 ground-truth address/byte pairs in code-probe.csv (solve_eprom.py):
+
+Data lines uniquely resolved to D[7:0] -> [4, 2, 7, 0, 6, 1, 5, 3].
+Lower address lines uniquely resolved to A[11:0] -> [3, 8, 0, 1, 4, 11, 6, 2, 5, 9, 12, 7].
+The remaining 6 permutations of (A12, A13, A14) over {10, 13, 14} were resolved by disassembling block 0x0000 (disasm_block0.py):
+0x0516 indexes 0x16A0 (slot byte-permutation table) and 0x0665 checks 0x3006 for marker 0x5C, matching 0x16A0[0] == 0x06 only when A12 -> 13.
+0x0B00 and 0x0C00 read address tables at 0x2200 and 0x2240 pointing into 0x3000–0x33FF, pinning (A12, A13, A14) -> (13, 10, 14).
+2. Firmware Reverse Engineering
+
+Disassembly of the descrambled firmware revealed two operating modes selected at reset (0x0106):
+
+Recording Mode (P1.0 = 1, 0x010C–0x029D, 0x0480–0x0535)
+Initializes TMOD = 0x51 (Timer 0 as 16-bit 10 ms tick reloaded with 0xD8F0; Timer 1 as external 16-bit counter on P3.5 SPINDLE_ENCODER), reads starting serial (0x48..0x49) and gen (0x4C) from 0x9010..0x9012, and logs one sample per Timer 0 interrupt (0x0200) into a 16-byte record:
+rec[0]: 0x5C validity marker (temporarily cleared to 0x00 during write at 0x051D, restored to 0x5C at 0x0532).
+rec[1..2]: serial (u16 LE).
+rec[3]: (serial & 7) if nonzero else 0x80 (at group start serial & 7 == 0, delta state 0x40..0x47 is zeroed).
+rec[4..11]: 4 u16 LE ADC readings (0x9000..0x9007), delta-encoded against the previous sample in the 8-sample group (0x025A–0x026A) and encrypted through a 256-byte S-box at 0x1700 (0x026B–0x0285, with per-channel offset r4 += 0x11).
+rec[12..13]: atomic T1 total (TL1, TH1 from 0x023C–0x0248).
+rec[14]: CRC-8 (0x0480, init 0xA5, polynomial 0x07, MSB-first over 0x31..0x3D plus 0x3F).
+rec[15]: generation counter gen.
+0x0500 stores each 16-byte record in BBSRAM (0x3000–0x33FF) at slot (29 * (serial & 0xFF) + 19) & 0x3F, permuted within the slot by 0x16A0 = [0x06, 0x0D, 0x00, 0x0A, 0x08, 0x01, 0x0C, 0x04, 0x0F, 0x03, 0x0B, 0x09, 0x02, 0x0E, 0x05, 0x07].
+Diagnostic Dump Mode (P1.0 = 0, 0x0600–0x0743, 0x0B00–0x0CC5)
+Records P1.1 into 0x58 (0 if P1.1=1, 1 if P1.1=0), bit-bangs I2C on P1.4/P1.5 (0x0900–0x095F) to scan the 8×8 diode matrix (U6/U7) into IRAM 0x50..0x57, and configures UART Mode 2 (SCON = 0x80: 187,500 baud when 0x58 == 0, 375,000 baud when 0x58 == 1).
+Emits 16-byte frames (0x0726: TB8=1 sync 0xB7, TB8=0 for 13 payload bytes + CRC-16/CCITT 0x1021 init 0xFFFF from 0x0400):
+B7 4A FF 08 <8-byte 0x5C bitmap> 6E 92 <CRC16>: Presence of 0x5C at offset 0x06 across all 64 slots.
+B7 D2 FE 08 <6-byte sum/mix> C1 3E 6E 92 <CRC16>: Nonlinear 16-bit carry/XOR digest (0x0C00–0x0CC5) over 12 BBSRAM addresses listed at 0x2200: (0x3368, 0x3361), (0x336F, 0x3363), (0x31EC, 0x31E4), (0x31EB, 0x31E9), (0x3068, 0x3061), (0x306B, 0x3069).
+128 linear-mixing packets (s_idx = 0..127), tagged 0x73 (mode 0, table 0x2000) or 0xB6 (mode 1, table 0x2090). Each output byte XORs 3 rotated BBSRAM reads via 0x0B00, which zeroes 3 redacted addresses per mode (0x2240: {0x32E1, 0x32E5, 0x32E8}; 0x2246: {0x3064, 0x3065, 0x306C}) and masks the 6 0x2200 pairs (A, B) as mem[A] ^ ROL8(mem[B], 1).
+3. Logic Capture Decoding & BBSRAM Reconstruction
+
+I2C & UART Extraction:
+
+In scope-1.vcd (ch0=TX, ch1=SCL, ch2=~SDA), the I2C scan returned 0x50..0x57 = [0xD1, 0xB9, 0x4B, 0x53, 0x23, 0x3D, 0xD7, 0x2C] (P1.1=1, mode 0).
+In scope-2.vcd (ch0=SDA, ch1=TX, ch2=SCL), the I2C scan returned 0x50..0x57 = [0xD8, 0xD4, 0x6F, 0xA2, 0x35, 0x93, 0xBF, 0x91] (P1.1=0, mode 1).
+Both TX channels had inverted polarity and monotonic clock drift (~4.9–5.7 µs/bit in scope-1.vcd, ~2.4–2.9 µs/bit in scope-2.vcd). Using a sliding-window local bit-period estimator yielded 0 stop-bit errors across 124 bursts per trace.
+Each capture contained 2 valid headers (0x4A FF, 0xD2 FE) and 85 CRC-16-valid data frames (78 unique s_idx values + 7 duplicated s_idx values containing one genuine frame and one decoy/spoofed frame).
+
+GF(2) Linear Solve & Masked Pair Recovery:
+
+Building the GF(2) linear system over the 8,192 BBSRAM bits from the 2 × 78 non-duplicate packets plus the 0x5C presence bitmap (0x4A FF) gave rank 8,144 (solve_bbsram.py): 1,012 bytes were uniquely solved along with the 6 pair relations mem[A] ^ ROL8(mem[B], 1).
+Checking the 14 duplicate packets against that basis in resolve_dups.py cleanly separated every genuine frame (64/64 consistent bits) from every decoy (17–35 bit conflicts).
+Combining the 6-cycle arithmetic constraints from 0xD2 FE (F6 14 A8 2B E0 3D) with the per-slot CRC-8 checks of slots 54, 30, and 6 (solve_pairs_and_decrypt.py) uniquely determined all 12 masked bytes: [(35, 242), (213, 82), (189, 84), (32, 232), (205, 206), (14, 93)].
+Running an 8051 emulator (verify_8051_emu.py) via verify_and_solve_flag.py against the reconstructed 1,024-byte BBSRAM matched 100% of the 2 + 85 genuine packets in both scope-1.vcd and scope-2.vcd.
+4. Record Extraction & Flag
+
+Decoding and decrypting all 64 slots revealed three generations wrapped across the 64-slot ring buffer:
+
+gen = 0xFE: 21 slots (0xFFE1..0xFFEF, plus overwritten/corrupted 0x001B..0x0020, where slots 34 and 51 had mk = 0x00).
+gen = 0xFF: 8 slots (0xFFF0..0xFFF7, all valid).
+gen = 0x00 (latest generation): 35 valid slots (0xFFF8..0xFFFF wrapping to 0x0000..0x001A), all passing mk = 0x5C and CRC-8.
+
+Per submission.txt, taking only the complete 8-sample measurement groups from the latest generation (0x00) in chronological order gives 4 groups (32 samples):
+
+0xFFF8..0xFFFF
+0x0000..0x0007
+0x0008..0x000F
+0x0010..0x0017 (The 3-sample group 0x0018..0x001A is incomplete and excluded.)
+
+Serializing each of the 32 samples as six unsigned 16-bit little-endian words (serial, ADC0, ADC1, ADC2, ADC3, T1 total) produces 384 bytes whose lowercase SHA-256 hex digest gives:
+
+BYPASS_CTF{9a549df95f703b1ba88fcc1f1137edc48697ca629dc99dc12a2ce4c726b2729f}
+
+
+Writeup 1: The Machine That Never Ran (250) — Rev
+
+Author: devjr
+Files: the-machine | Scripts: inspect_elf.py, disasm_machine.py, dump_tables.py, solve_machine.py
+
+Binary Analysis: the-machine is a 26,712-byte statically linked x86-64 ELF (main at 0x1002dd0, recursive step function at 0x1003780). It initializes a 5×6 tray from .rodata (0x10003b0), prints starting orientations, asks for the resting tray after 7 plunger turns on cell (2, 0), compares the input against the computed tray, and decrypts/prints the 64-byte flag (using an FNV-1a hash of the input + xorshift64* stream against bytes at 0x10003e0).
+State Machine Rules (recovered from 0x1003780 and jump table 0x1000270):
+Tray layout:
+text
+XLBBXX
+XBLLBX
+XLXXF.
+FXBBFL
+XFFX.B
+Initial orientations (0x1000330–0x100039f):
+text
+000231
+223222
+12032.
+223123
+3033.0
+Directions (0x1000200 / 0x1000240): 0 = North (-1, 0), 1 = East (0, 1), 2 = South (1, 0), 3 = West (0, -1).
+Active ports for cell orientation s (mod 4):
+B: {s, s + 1}
+L: {s, s + 2}
+F: {s + 3, s, s + 1}
+X: {0, 1, 2, 3}
+.: empty
+Turn & propagation: Each of the 7 turns resets a per-cell activation counter (0x1008630) to 0 and strikes (2, 0) from direction 3 (West). A cell activates only if the incoming direction is in its active ports and its activation count is <= 1. It rotates +1 mod 4, unless it was already hit once this turn (count == 1) or another adjacent cell (not the immediate caller) already has count > 0, in which case it reverses (+3 mod 4). Using its pre-rotation active ports, it propagates into neighbors along (d + 1) % 4, d ^ 2, and (d + 3) % 4 (entering from the opposite face).
+Solution: Simulating 7 turns in solve_machine.py produces the resting tray:
+text
+100331
+301132
+22303.
+222210
+3010.0
+Piping this into the-machine in Ubuntu WSL prints the flag.
+
+Flag: BYPASS_CTF{the_machine_that_never_ran_remembers_who_moved_first}
+
+Writeup 2: Forbidden Signal (150) — Crypto
+
+Author: Jack Sparrow
+File: transmissions.json | Script: solve_gcm.py
+
+Vulnerability: Classic AES-GCM nonce reuse (the Forbidden Attack). Two authenticated ciphertexts share the same 96-bit nonce (9b923edfaf5abc4ebfcdbe5e), empty AAD (aad1 = aad2 = ""), and 16-byte ciphertext length.
+Math in 
+𝐹
+2
+128
+F
+2
+128
+	​
+
+ modulo 
+𝑥
+128
++
+𝑥
+7
++
+𝑥
+2
++
+𝑥
++
+1
+x
+128
++x
+7
++x
+2
++x+1 (NIST SP 800-38D bit-reversed representation):
+Each tag satisfies 
+𝑇
+𝑖
+=
+G
+H
+A
+S
+H
+(
+𝐻
+,
+A
+A
+D
+𝑖
+,
+𝐶
+𝑖
+)
+⊕
+𝐸
+𝐾
+(
+𝐽
+0
+)
+T
+i
+	​
+
+=GHASH(H,AAD
+i
+	​
+
+,C
+i
+	​
+
+)⊕E
+K
+	​
+
+(J
+0
+	​
+
+).
+Because 
+A
+A
+D
+1
+=
+A
+A
+D
+2
+=
+∅
+AAD
+1
+	​
+
+=AAD
+2
+	​
+
+=∅ and 
+∣
+𝐶
+1
+∣
+=
+∣
+𝐶
+2
+∣
+=
+16
+∣C
+1
+	​
+
+∣=∣C
+2
+	​
+
+∣=16, both the length block term 
+𝐿
+⋅
+𝐻
+L⋅H and the mask 
+𝐸
+𝐾
+(
+𝐽
+0
+)
+E
+K
+	​
+
+(J
+0
+	​
+
+) cancel when XORing:
+𝑇
+1
+⊕
+𝑇
+2
+=
+(
+𝐶
+1
+⊕
+𝐶
+2
+)
+⋅
+𝐻
+2
+T
+1
+	​
+
+⊕T
+2
+	​
+
+=(C
+1
+	​
+
+⊕C
+2
+	​
+
+)⋅H
+2
+In characteristic 2, squaring is a bijection with inverse 
+𝑥
+↦
+𝑥
+2
+127
+x↦x
+2
+127
+, so:
+𝐻
+=
+(
+(
+𝑇
+1
+⊕
+𝑇
+2
+)
+⋅
+(
+𝐶
+1
+⊕
+𝐶
+2
+)
+−
+1
+)
+2
+127
+=
+e2032769e3f7a4366054554d6d02e010
+H=((T
+1
+	​
+
+⊕T
+2
+	​
+
+)⋅(C
+1
+	​
+
+⊕C
+2
+	​
+
+)
+−1
+)
+2
+127
+=e2032769e3f7a4366054554d6d02e010
+Recovering the nonce mask gives the same value from both logs:
+𝐸
+𝐾
+(
+𝐽
+0
+)
+=
+𝑇
+1
+⊕
+G
+H
+A
+S
+H
+(
+𝐻
+,
+a
+a
+d
+1
+,
+𝐶
+1
+)
+=
+16c50c5ddd77686e7710f2d7c3f07bf1
+E
+K
+	​
+
+(J
+0
+	​
+
+)=T
+1
+	​
+
+⊕GHASH(H,aad
+1
+	​
+
+,C
+1
+	​
+
+)=16c50c5ddd77686e7710f2d7c3f07bf1
+Forgery: Computing 
+G
+H
+A
+S
+H
+(
+𝐻
+,
+target_aad
+,
+target_ct
+)
+⊕
+𝐸
+𝐾
+(
+𝐽
+0
+)
+GHASH(H,target_aad,target_ct)⊕E
+K
+	​
+
+(J
+0
+	​
+
+) (with GHASH self-tested against cryptography's AESGCM) yields the target tag 053407e2800721e405e47803e978b8a6.
+
+Flag: BYPASS_CTF{053407e2800721e405e47803e978b8a6}
+
+Writeup 3: Half a key (150) — Crypto
+
+Author: Jack Sparrow
+File: leak.json | Scripts: solve_half_key.py, decrypt_half_key6.py
+
+Vulnerability: Partial prime exposure on a 1023-bit RSA modulus 
+𝑁
+N: the upper 312 bits of the 512-bit prime 
+𝑝
+p are known (p_high_bits_known), leaving only unknown_bits = 200 low bits unknown (
+𝑝
+=
+𝑝
+0
++
+𝑥
+p=p
+0
+	​
+
++x, 
+∣
+𝑥
+∣
+<
+2
+200
+≪
+𝑁
+1
+/
+4
+∣x∣<2
+200
+≪N
+1/4
+).
+Factorization (Coppersmith / Howgrave-Graham):
+In solve_half_key.py, we build the 
+8
+×
+8
+8×8 lattice for 
+𝑓
+(
+𝑥
+)
+=
+𝑝
+0
++
+𝑥
+(
+m
+o
+d
+𝑝
+)
+f(x)=p
+0
+	​
+
++x(modp) using parameters m = 4, t = 3 (shift polynomials 
+𝑁
+𝑚
+−
+𝑖
+𝑓
+(
+𝑥
+)
+𝑖
+N
+m−i
+f(x)
+i
+ for 
+0
+≤
+𝑖
+<
+𝑚
+0≤i<m and 
+𝑓
+(
+𝑥
+)
+𝑚
+𝑥
+𝑗
+f(x)
+m
+x
+j
+ for 
+0
+≤
+𝑗
+≤
+𝑡
+0≤j≤t, scaled by 
+𝑋
+=
+2
+200
+X=2
+200
+).
+Running LLL produces a polynomial whose integer root is:
+𝑥
+0
+=
+614536646317710055448007604011020257642502632855452107806323
+x
+0
+	​
+
+=614536646317710055448007604011020257642502632855452107806323
+This gives:
+p = 7212671156148854390667666473692023028287141217499783485378228203843011996401424340187910658974795104993055376879863324909536799760528032372841936910161523
+q = 9597310277644294605369627293700357909280038800007026412245713021451478126083150297220683490628224582372949131288515376852952526656255410359977719912587069
+Decryption: In decrypt_half_key6.py, flag_ciphertext (45 bytes) decrypts with AES-128-CTR using key = p.to_bytes(64, "big")[:16] (the top 16 bytes of p, which are also the top 16 bytes of p_high_bits_known) and a zero IV (b"\x00" * 16).
+
+Flag: BYPASS_CTF{c0ppersm1th_sees_th3_h4lf_y0u_h1d}
+
+Writeup 4: When the Network Went Dark (200) — Crypto
+
+Author: jasuskixd
+Files: when_the_network_went_dark.zip (cordyceps.py, recovered_signal.json)
+Scripts: prep_real.py, solve_lll_fast.cpp, recover_H_and_S.py, solve_real.py
+
+System Model: A secret small integer matrix 
+𝐻
+∈
+𝑍
+144
+×
+13
+H∈Z
+144×13
+ has rows 
+[
+𝑧
+0
+,
+…
+,
+𝑧
+5
+,
+𝑧
+0
+𝑧
+1
+,
+…
+,
+𝑧
+5
+𝑧
+0
+,
+𝑧
+0
+𝑧
+2
+𝑧
+4
+]
+[z
+0
+	​
+
+,…,z
+5
+	​
+
+,z
+0
+	​
+
+z
+1
+	​
+
+,…,z
+5
+	​
+
+z
+0
+	​
+
+,z
+0
+	​
+
+z
+2
+	​
+
+z
+4
+	​
+
+] with 
+𝑧
+𝑗
+∈
+{
+−
+2
+,
+−
+1
+,
+0
+,
+1
+,
+2
+}
+z
+j
+	​
+
+∈{−2,−1,0,1,2}. Across 12 distinct primes 
+𝑄
+=
+(
+8191
+,
+8209
+,
+8219
+,
+8221
+,
+8231
+,
+8233
+,
+8237
+,
+8243
+,
+8263
+,
+8269
+,
+8273
+,
+8287
+)
+Q=(8191,8209,8219,8221,8231,8233,8237,8243,8263,8269,8273,8287), the 144 indices are partitioned into 12 disjoint omitted sets 
+𝑂
+0
+,
+…
+,
+𝑂
+11
+O
+0
+	​
+
+,…,O
+11
+	​
+
+ of size 12. For each capture 
+𝑖
+i on remaining rows 
+𝐼
+𝑖
+I
+i
+	​
+
+ (132 rows), dividing out 
+𝑔
+𝑡
+(
+m
+o
+d
+𝑞
+𝑖
+)
+g
+t
+	​
+
+(modq
+i
+	​
+
+) yields:
+𝐵
+𝑖
+′
+≡
+𝐴
+𝑖
+′
+𝑆
+𝑖
++
+𝐻
+𝐼
+𝑖
+𝐸
+𝑖
+(
+m
+o
+d
+𝑞
+𝑖
+)
+B
+i
+′
+	​
+
+≡A
+i
+′
+	​
+
+S
+i
+	​
+
++H
+I
+i
+	​
+
+	​
+
+E
+i
+	​
+
+(modq
+i
+	​
+
+)
+with random 
+𝑆
+𝑖
+∈
+𝐹
+𝑞
+𝑖
+38
+×
+6
+S
+i
+	​
+
+∈F
+q
+i
+	​
+
+38×6
+	​
+
+ and 
+𝐸
+𝑖
+∈
+𝐹
+𝑞
+𝑖
+13
+×
+6
+E
+i
+	​
+
+∈F
+q
+i
+	​
+
+13×6
+	​
+
+.
+Why naive intersection fails: Restricting an orthogonal lattice vector 
+𝑤
+∈
+𝑍
+144
+w∈Z
+144
+ to common rows 
+𝐼
+𝑖
+1
+∩
+⋯
+∩
+𝐼
+𝑖
+𝑟
+I
+i
+1
+	​
+
+	​
+
+∩⋯∩I
+i
+r
+	​
+
+	​
+
+ drops 
+12
+𝑟
+12r rows, keeping the planted kernel sublattice 
+𝐿
+𝐾
+L
+K
+	​
+
+ hidden below the random/quotient vectors of 
+𝐿
+𝑉
+L
+V
+	​
+
+ for every 
+𝑟
+r.
+Key Trick (
+𝑢
+u-space CRT Orthogonal Lattice):
+Because 
+𝑂
+0
+,
+…
+,
+𝑂
+11
+O
+0
+	​
+
+,…,O
+11
+	​
+
+ partition 
+{
+0
+,
+…
+,
+143
+}
+{0,…,143}, each row 
+𝑡
+t belongs to a unique omitted set 
+𝑂
+𝑖
+(
+𝑡
+)
+O
+i(t)
+	​
+
+. Setting 
+𝑤
+𝑡
+=
+𝑞
+𝑖
+(
+𝑡
+)
+𝑢
+𝑡
+w
+t
+	​
+
+=q
+i(t)
+	​
+
+u
+t
+	​
+
+ forces 
+𝑤
+𝑂
+𝑖
+≡
+0
+(
+m
+o
+d
+𝑞
+𝑖
+)
+w
+O
+i
+	​
+
+	​
+
+≡0(modq
+i
+	​
+
+) for all 12 captures simultaneously.
+Define 
+𝐻
+~
+𝑡
+=
+𝑞
+𝑖
+(
+𝑡
+)
+𝐻
+𝑡
+H
+~
+t
+	​
+
+=q
+i(t)
+	​
+
+H
+t
+	​
+
+. If 
+𝑢
+∈
+ker
+⁡
+𝑍
+(
+𝐻
+~
+𝑇
+)
+u∈ker
+Z
+	​
+
+(
+H
+~
+T
+) and 
+𝑤
+𝐼
+𝑖
+𝐴
+𝑖
+′
+≡
+0
+(
+m
+o
+d
+𝑞
+𝑖
+)
+w
+I
+i
+	​
+
+	​
+
+A
+i
+′
+	​
+
+≡0(modq
+i
+	​
+
+), then 
+𝑤
+𝐼
+𝑖
+𝐻
+𝐼
+𝑖
+=
+−
+𝑤
+𝑂
+𝑖
+𝐻
+𝑂
+𝑖
+≡
+0
+(
+m
+o
+d
+𝑞
+𝑖
+)
+w
+I
+i
+	​
+
+	​
+
+H
+I
+i
+	​
+
+	​
+
+=−w
+O
+i
+	​
+
+	​
+
+H
+O
+i
+	​
+
+	​
+
+≡0(modq
+i
+	​
+
+), which forces 
+𝑤
+𝐼
+𝑖
+𝐵
+𝑖
+′
+≡
+0
+(
+m
+o
+d
+𝑞
+𝑖
+)
+w
+I
+i
+	​
+
+	​
+
+B
+i
+′
+	​
+
+≡0(modq
+i
+	​
+
+) for all 12 captures.
+Since all 12 primes 
+𝑞
+𝑖
+q
+i
+	​
+
+ are distinct, 
+𝑞
+𝑖
+(
+𝑡
+)
+q
+i(t)
+	​
+
+ is invertible mod 
+𝑞
+𝑖
+q
+i
+	​
+
+ on 
+𝑡
+∈
+𝐼
+𝑖
+t∈I
+i
+	​
+
+, so the full 144-dimensional lattice 
+𝐿
+𝑉
+∗
+=
+{
+𝑢
+∈
+𝑍
+144
+:
+∑
+𝑡
+∈
+𝐼
+𝑖
+𝑢
+𝑡
+𝑞
+𝑖
+(
+𝑡
+)
+[
+𝐴
+𝑖
+,
+𝑡
+′
+∣
+𝐵
+𝑖
+,
+𝑡
+′
+]
+≡
+0
+(
+m
+o
+d
+𝑞
+𝑖
+)
+ 
+∀
+𝑖
+}
+L
+V
+∗
+	​
+
+={u∈Z
+144
+:∑
+t∈I
+i
+	​
+
+	​
+
+u
+t
+	​
+
+q
+i(t)
+	​
+
+[A
+i,t
+′
+	​
+
+∣B
+i,t
+′
+	​
+
+]≡0(modq
+i
+	​
+
+) ∀i} retains all 144 dimensions across all 12 primes.
+Comparing the 131-dimensional planted sublattice 
+𝐿
+𝐾
+∗
+L
+K
+∗
+	​
+
+ against the 13 quotient dimensions 
+𝐿
+𝑉
+∗
+/
+𝐿
+𝐾
+∗
+L
+V
+∗
+	​
+
+/L
+K
+∗
+	​
+
+ gives a wide separation (
+∼
+2
+47
+∼2
+47
+ vs 
+∼
+2
+54.7
+∼2
+54.7
+ per dimension).
+Lattice Reduction: Running sequential CRT intersection with a custom C++ Gram-matrix __int128/long double LLL solver (solve_lll_fast.cpp) across captures 0–11 cleanly separated the basis in ~1m55s: rows 0..130 had 
+log
+⁡
+2
+∥
+𝑢
+∥
+≈
+50.76
+–
+51.10
+log
+2
+	​
+
+∥u∥≈50.76–51.10, while rows 131..143 jumped to 
+log
+⁡
+2
+∥
+𝑢
+∥
+≈
+54.88
+–
+55.04
+log
+2
+	​
+
+∥u∥≈54.88–55.04.
+Recovery & Decryption (recover_H_and_S.py, solve_real.py):
+Compute the right nullspace of B[:131] mod 
+𝑃
+=
+2
+521
+−
+1
+P=2
+521
+−1, divide row 
+𝑡
+t by 
+𝑞
+𝑖
+(
+𝑡
+)
+q
+i(t)
+	​
+
+, invert a 
+13
+×
+13
+13×13 submatrix, and apply rational reconstruction to recover 
+col
+⁡
+(
+𝐻
+)
+col(H) over 
+𝑄
+Q.
+Saturate via Smith Normal Form and run LLL on the 13 basis vectors; the first 6 vectors have norms 16.12–17.66 and max(|x|) = 2 (the 6 strain columns).
+Solve the 
+132
+×
+51
+132×51 system 
+[
+𝐴
+𝑖
+′
+∣
+𝐻
+basis
+,
+𝐼
+𝑖
+]
+(
+𝑆
+𝑖
+𝐸
+~
+𝑖
+)
+≡
+𝐵
+𝑖
+′
+(
+m
+o
+d
+𝑞
+𝑖
+)
+[A
+i
+′
+	​
+
+∣H
+basis,I
+i
+	​
+
+	​
+
+](
+E
+~
+i
+	​
+
+S
+i
+	​
+
+	​
+
+)≡B
+i
+′
+	​
+
+(modq
+i
+	​
+
+) for each capture to recover all 12 matrices 
+𝑆
+𝑖
+S
+i
+	​
+
+.
+Recompute key = SHA-256(b"CORDYCEPS/2\x00" + json([matrices, sorted(strains)])), verify the HMAC-SHA256 tag, and decrypt with SHAKE-256.
+
+Flag: BYPASS{the_infection_outlived_the_network_bb44fd920c4bb893a5893dbd70065310}
+
+
+
+
+BYPASS CTF 2026–27 — Solved Challenge Writeups
+
+All three solved challenges share a multi-stage cryptographic relay architecture authored by jasuskixd: recover a Stage 0 token from a damaged hardware/data capture, then iteratively solve 20 chained algorithmic/forensic/reverse-engineering puzzles (or 20 paired records = 40 sub-puzzles in Saint Mary's Circuit) to derive the stream key for each next encrypted payload until reaching Record 21 (the plaintext flag).
+
+Challenge	Points	Input File	Size (bytes)	SHA-256	Flag
+Emergency Interlock	100	Emergency_Interlock.vcd	472,529	b4d8f66c...adfc5050	BYPASS_CTF{0n3_m0r3_h34r78347}
+Seraphite Headcount	100	Seraphite_Headcount.csv	76,067	8e550770...5ceb816e	BYPASS_CTF{n0_0n3_15_ju57_4_num83r}
+Saint Mary's Circuit	150	Saint_Marys_Circuit.vcd	677,231	28a1f9f5...748a928	BYPASS_CTF{7h3_pul53_r3fu53d_70_d13}
+
+(Full input SHA-256 hashes are listed inside each section below. All solver scripts live under scratch/.)
+
+1. Emergency Interlock (100 pts)
+Author: jasuskixd
+File: Emergency_Interlock.vcd (472,529 bytes)
+SHA-256: b4d8f66ca5dce260420b599033300b2e0180fe80e8202f25d34bd844adfc5050
+Flag: BYPASS_CTF{0n3_m0r3_h34r78347}
+Stage 0 — VCD Signal Decoding (solve_vcd.py)
+
+The VCD file embeds two metadata comments alongside the logic trace:
+
+$comment CONTROL4: JSON describing 10 modules (0–9), each with its sampling_edge (rising or falling), calibration training_bytes, and data_words count (9 bytes per module).
+$comment NOTES4: Base64-encoded JSON containing salt bfcc0e709d001a029210717338ca660e and 21 encrypted pages (1–21) with expected plaintext SHA-256 digests.
+
+Each module frames words using reset=1 (establishes start_level on line), followed by 9 valid clock ticks (valid=1, reset=0) encoding 8 data bits + 1 even-parity bit using differential transition coding (a bit is either "toggled" or "unchanged" relative to the previous line level).
+
+For each module, all 4 combinations of (bit_order ∈ {LSB, MSB}, toggle_on ∈ {0, 1}) were tested against training_bytes and even parity. Every module produced a unique match:
+
+Module	Sampling Edge	Bit Order	toggle_on
+0	falling	MSB	1
+1	falling	LSB	1
+2	rising	MSB	0
+3	rising	LSB	0
+4	rising	MSB	1
+5	rising	LSB	0
+6	falling	LSB	1
+7	falling	MSB	1
+8	rising	MSB	0
+9	falling	MSB	1
+
+Concatenating all 10 × 9 = 90 data bytes (hex) yields the Stage 0 token:
+
+text
+8a86e5f0e8dbc68f67321a9c75e0a7d636cbba9e551f7ba983b4bedbac2432f2e079937f7bf5bc6a5446e27e2cd2c9b243fa22a819703a5b2b3ac7739504d7552f9927711cbebc9e7acd6c032737199ee082a07f9d525275b068
+Key-Chain Protocol (notes_util.py)
+
+For each note 
+𝑛
+∈
+{
+1
+,
+…
+,
+21
+}
+n∈{1,…,21}:
+
+key = SHA256(UTF8(previous_answer) || salt)
+Generate keystream blocks HMAC-SHA256(key, uint16be(n) || uint32be(counter)) for counter = 0, 1, ...
+XOR keystream with Base64-decoded body, inflate with zlib.decompress, and verify the plaintext SHA-256 matches page["sha256"].
+Notes 1–20 Summary
+Note	Evidence	Problem Summary	Solver & Key Technique
+01	calibration.json, instrument-a.json, instrument-b.json	8-feature affine integer model across A (with majority alternate model!) and permuted/quantized B, with corrupted calibration pairs	solve_01.py, solve_01b.py — Exact integer linear solve (Fraction) after filtering out A's coherent majority distractor model
+02	labyrinth.json	Time-dependent maze (a,b,c keys, A,B,C doors, 1..4 toggle switches, !/%/? gates, ~ cost-3 tiles, W wait)	solve_02.py — Dijkstra (heapq) with lexicographic move-string tie-breaking over (r, c, keys, doors, switches, t mod 5)
+03	telegraph.json	Canonical Huffman decoding with 4 missing code lengths, 4-lane interleaving, and two burst bit-flip errors	solve_03.py — Permute missing length multiset, search length 2–4 bursts in both windows, deinterleave, validate CRC32
+04	calibration.json, program.json	20-register reversible byte VM (XOR, ADD, ROL, SWAP, MIX, MUL, XORMIX), unknown opcode bijection & output register permutation	solve_04.py — Opcode bijection search + inverse VM execution to recover initial state
+05	compound-traces.json, recording.json	Unknown deterministic Mealy FSM with trusted first emissions and noisy repeated second emissions	solve_05.py — Recover (state, input) -> (out, next_state) via state output signatures and invert recording; verify CRC
+06	impulse-calibration.json, shuffled-ring.json	9-tap FIR filter + bias with 9 corrupted calibration rows and circularly rotated output capture	solve_06.py — RANSAC + exact integer linear solve, then test all circular rotations & validate CRC
+07	loom.json	Reversible 1-D binary CA (A,B) -> (B, A xor F(B)) with unknown 8-bit radius-1 rule	solve_07.py — Search all 256 rule bytes, invert step function back to seed state
+08	assembler-fixtures.json, compound-traces.json, program.bin, terminal.json	3-byte VM instruction encoding (permuted fields + XOR masks), 4 corrupted fixtures	solve_08.py — Recover field permutation/masks/opcodes and run reversible VM backward
+09	projection.json	Tomography grid (values 0–3) with trusted row/col sums and 7 corrupted signed dot-product projections	solve_09.py — L1-robust LP / MILP (scipy.optimize.linprog & milp)
+10	parity-card.json	Binary detector image with 63 missing cells and exact XOR parity equations	solve_10.py — Gaussian elimination over 
+𝐹
+2
+F
+2
+	​
+
+, CRC32 validation
+11	logic-samples.json	8-bit permutation of degree-≤2 Boolean ANF functions with single-bit sample noise	solve_11.py — RANSAC + 
+𝐹
+2
+F
+2
+	​
+
+ linear solve per output bit's degree-≤2 ANF, invert S-box
+12	fractional.json	Rational function 
+𝑃
+(
+𝑥
+)
+/
+𝑄
+(
+𝑥
+)
+P(x)/Q(x) (monic 
+𝑄
+Q) over 
+𝐹
+𝑝
+F
+p
+	​
+
+ with 12 corrupted points	solve_12.py — RANSAC linearized solve 
+𝑃
+(
+𝑥
+)
+−
+𝑦
+𝑄
+(
+𝑥
+)
+≡
+0
+(
+m
+o
+d
+𝑝
+)
+P(x)−yQ(x)≡0(modp)
+13	observations.json	Reversible cell updates c[i] += a*c[j] + b mod 65537 with 10 faulty probe cells	solve_13.py — Majority-vote parameter recovery & backward simulation
+14	observations.json	Bit permutation XOR common linear parity XOR output mask (17 faulty probes)	solve_14.py — Robust GF(2) affine recovery + invert little-endian ASCII words
+15	observations.json	4-byte VM instructions (reordered op,a,b,c, per-slot XOR mask, 7 faulty rows)	solve_15.py — Recover slot permutation, XOR masks, opcode map, and invert execution
+16	observations.json	Multivariate polynomial over 
+𝐹
+257
+F
+257
+	​
+
+ (constant, 7 linear, 8 cross terms, 18 false obs.)	solve_16.py — RANSAC on 29-monomial basis over 
+𝐹
+257
+F
+257
+	​
+
+
+17	calibration.json, capture.json	6-channel chained affine cipher over 
+𝐹
+𝑝
+F
+p
+	​
+
+ with output permutation and 9 corrupted pairs	solve_17.py — RANSAC linear recovery, matrix inverse mod 
+𝑝
+p, CBC-style decryption
+18	recurrence.json	Order-11 linear recurrence mod 
+𝑝
+p with 1 corrupted post-seed value per trace	solve_18.py — RANSAC mod-
+𝑝
+p linear solve and 32-step forward prediction
+19	recording.wav, terminal-card.json, training.wav	Dual-tone DTMF-like 32-symbol modem with clock-drift stretch and alternating short/long durations	solve_19.py — Hann-windowed vectorized DFT tone detection, clock/timing calibration, base-32 CRC verification
+20	observations.json	Unknown affine bijections over 
+𝐹
+65537
+F
+65537
+	​
+
+ applied sequentially to initial cell	solve_20.py — Solve 
+(
+𝑎
+,
+𝑏
+)
+(a,b) per letter from pairs and invert composition chain
+Note 21 (Final Flag)
+
+Decrypting page 21 with Note 20's answer yielded note_21.txt:
+
+text
+BYPASS_CTF{0n3_m0r3_h34r78347}
+2. Seraphite Headcount (100 pts)
+Author: jasuskixd
+File: Seraphite_Headcount.csv (76,067 bytes)
+SHA-256: 8e55077003c4a2e3367a55c4ae12885297a836783a3d5817330711255ceb816e
+Flag: BYPASS_CTF{n0_0n3_15_ju57_4_num83r}
+Stage 0 — Census Constraints (seraph_00.py, seraph_util.py)
+
+The CSV stores rows with kind ∈ {census, control, notebook, page, body}. The notebook row supplies salt e77860de5111154fa2db7f6cdd0f17b4, and the body rows hold chunked Base64 ciphertexts for 21 pages.
+
+Per the control row, the Stage 0 token is the lowercase hex SHA-256 of the compact ASCII JSON array (separators=(",", ":")) of the answers to the three census records, solved and verified unique in Z3:
+
+Record 0 — Bunkroom table: 5×5 Latin square constrained by 40 pair-sum clues (0 givens).
+Record 1 — Procession line: Permutation of 8 residents constrained by 21 relative signed offsets.
+Record 2 — Witness groups: 13 binary witnesses constrained by 27 subset-sum counts (0 anchors).
+Key-Chain Protocol
+
+Identical to Emergency Interlock: key = SHA256(UTF8(previous_answer) || salt), keystream HMAC-SHA256(key, uint16be(n) || uint32be(counter)), XOR, zlib.decompress, and check SHA-256.
+
+Notes 1–20 Summary
+Note	Evidence	Problem Summary	Solver & Key Technique
+01	catalog.json, plate.json	2-D star-plate registration (rotation, scale, translation, optional y-flip) with noise plate & 5 fiducials	seraph_01.py — 2-point similarity alignment + scipy.spatial nearest-neighbor verification + least-squares refinement
+02	damaged-clues.json	24×24 nonogram with 7 rows & 7 cols missing 2 run lengths, plus quadrant and diagonal counts	seraph_02_fast.py — Candidate line bitmask enumeration fed into Z3 (replaced slower seraph_02.py)
+03	cages.json	8×8 Killer-style Latin square (digits 1–8, cage sums with repeats allowed)	seraph_03.py — Z3 integer constraint model with uniqueness check
+04	foundry.json	Polyform exact cover on perforated rectangle with piece anchor constraint	seraph_04.py — Full D4 orientation generation + exact-cover backtracking (Algorithm X / MRV)
+05	beacon-ranges.json, relative-control.json	5 local 3-D survey frames (signed axis perm, scale, offset) + noisy squared-distance beacon trilateration	seraph_05.py — Signed-permutation graph composition + RANSAC beacon intersection
+06	inventory.json	Multi-constrained subset sum (total mass, total flux, exact counts across 5 classes)	seraph_06.py — Meet-in-the-middle keyed by (mass, flux, c0..c4)
+07	gate-experiments.json, network.json	Infer periodic gates (t-a) mod p < s with noisy binary obs., then time/color/voucher constrained shortest path	seraph_07.py — Exhaustive gate schedule fit + Dijkstra with tie-break tuple
+08	parity-card.json	13×13 binary image reconstruction (63 missing cells, XOR parities)	seraph_08.py — Reuses solve_10 (
+𝐹
+2
+F
+2
+	​
+
+ elimination + CRC32)
+09	network.json	Recover unweighted graph adjacency matrix + output permutation from noisy matrix-vector probes	seraph_09.py — Robust regression (numpy/scipy.optimize) + symmetry matching
+10	logic-samples.json	8-bit degree-≤2 Boolean ANF permutation with single-bit noise	seraph_10.py — Reuses solve_11 (RANSAC + 
+𝐹
+2
+F
+2
+	​
+
+ ANF inversion)
+11	partition.json	22-vertex balanced min-cut graph partition (v0 on left, exact quota groups)	seraph_11_fast.py — Bitmask enumeration of 
+(
+21
+10
+)
+(
+10
+21
+	​
+
+) partitions filtered by quota masks via bit_count() (replaced slow Z3 Optimize in seraph_11.py)
+12	clouds.json	Anonymous 3-D point-cloud matching (65 ref points, 21 inliers per scan, signed axis perm + translation)	seraph_12.py — Signed-perm × pairwise translation voting (Counter)
+13	preferences.json	Minimum-cost stable matching on 9×9 instance (lexicographic tie-break)	seraph_13.py — Z3 blocking-pair-free constraints with cost minimization
+14	itinerary.json	15-node precedence-constrained Hamiltonian path (0 -> 14, lex tie-break)	seraph_14.py — Held-Karp bitmask DP processed by popcount with precedence masks
+15	spectrum-graph.json	Minimum-cost proper 4-coloring (lex tie-break)	seraph_15.py — Z3 Optimize
+16	observations.json	34-bit weight-15 subset matching weighted sum and sum of cubed 1-based indices	seraph_16.py — Meet-in-the-middle keyed by (sum, cube_sum, count) + SHA-256 check
+17	control-points.json, surveys.json	3 local 2-D survey datums (signed axis perm, scale, translation) + decoy-cluster beacon trilateration	seraph_17.py — Consensus transform recovery + genuine-cluster beacon solve in 
+[
+−
+2048
+,
+2048
+]
+2
+[−2048,2048]
+2
+
+18	echo-ranges.json	Reconstruct binary ultrametric tree from 7 shuffled pairwise distances (2 altered per pair)	seraph_18.py — Robust distance filtering + bottom-up agglomerative clustering
+19	reservoir.json	Exact-flow minimum-cost flow through directed capacitated pipe network	seraph_19.py — Successive shortest augmenting paths with potentials (heapq)
+20	observations.json	1-D signed station offsets with exactly 6 false extra constraints	seraph_20.py — Z3 soft-constraint cardinality solve + SHA-256 check
+Note 21 (Final Flag)
+
+Decrypting page 21 yielded seraph/note_21.txt:
+
+text
+BYPASS_CTF{n0_0n3_15_ju57_4_num83r}
+3. Saint Mary's Circuit (150 pts)
+Author: jasuskixd
+File: Saint_Marys_Circuit.vcd (677,231 bytes)
+SHA-256: 28a1f9f5049d3ddc447f09cef8c21560785cd31b7352c32cb8fe84bd4748a928
+Flag: BYPASS_CTF{7h3_pul53_r3fu53d_70_d13}
+Stage 0 — Outer VCD: Bus Unscrambling, Gray Code, Hamming(12,8), XOR Chain (smc_00.py)
+
+$comment CONFIG9 specifies 16 modules (0–15, active edges: 5 falling, 1 rising, 5 falling, 2 rising, 1 falling, 2 rising) carrying 12 data words each on a rewired 12-bit bus:
+
+Mask & permutation recovery: training_words[0] == 0 directly exposes the XOR mask (cw[0]); training_words[k+1] == 1 << k maps logical bit k to its unique physical bit position (cw[k+1] ^ mask).bit_length() - 1.
+Word ordering: Packet indices are 8-bit Gray-coded (inv_gray8(gidx)), relative to start_sequence (mod 256).
+ECC correction: Each unscrambled 12-bit word is Hamming(12,8) encoded (even parity at positions 1, 2, 4, 8; data at 3, 5, 6, 7, 9, 10, 11, 12). Syndrome decoding corrected 126 single-bit errors across the 16 modules with zero double-bit errors.
+Differential decoding: Each module's data bytes are XOR-chained (orig = dbyte ^ prev, prev = orig, starting prev = 0).
+
+Concatenating all 16 × 12 = 192 bytes gives the outer hex token:
+
+text
+5fea8d5a82449848cd12b5faaf4d73ed99a2d557cfd7de31043f68d654da8ad2e424ac025fe1c14b6d3f0c08cac625f9a0d4b0b24f875d04fdb74a92109cd996d1ed7a03969b5b85574f3ba4315a477d4b26492781d65b714ef701c8a38d315786e6309a551933509299960daec658b65d7e9f3e047c56c630cea676063abac3ce9e18a5ee229fdc9f19168638bb0d65730c13bb392b93c371968bdb054d6ba29736373236b44620284bd0bb6b5004815fd7ecdd9d067c45d67af1ff2e87b603
+
+Decrypting $comment SEALED9 with key = SHA256(token_ascii), nonce 3a4eb4ebf37bd800a10df9fc5ed81527, HMAC-SHA256(key, nonce || uint32be(ctr)) XOR + zlib.decompress yields inner.vcd (2,621,185 bytes, verified SHA-256 d13345dc2eaca65ec2ea2cfe321afbe9ded5d5f738e6dfda75ac71ee5c15ddc0).
+
+Stage 1 — Inner VCD: Dispatch & Encrypted Archive (smc_util.py)
+
+Sampling inner.vcd on rising CLK reveals three modes defined in $comment CONTROL (edition: "second set", domain: "QC", count: 21):
+
+MODE 0: (REF, BUS) calibration pairs with a fixed 8-bit permutation + XOR mask and 11 faulty probe bits. Per-bit majority agreement uniquely recovers the inverse mapping.
+MODE 1: 57-byte dispatch string, verified against CRC32 = 387032387:
+text
+DISPATCH-23C8802C1B0D8781FA036B3E47C39487102BAC16EC44EFC9
+MODE 2: 256-bit big-endian ARCHIVE words truncated to 283,735 bytes, split into 21 u32be length-prefixed ciphertext records.
+Key-Chain Protocol & FWR3 Framing
+
+Each record seq (1–21) is decrypted with:
+
+text
+keystream = SHAKE256("QC" || uint32be(seq) || UTF8(previous_answer))
+plaintext = zlib.decompress(ciphertext ^ keystream)
+
+Records 1–20 begin with magic FWR3, followed by length-prefixed SPEC and DATA chunks encoding 2 independent sub-puzzles per record (40 sub-puzzles total). Their canonical answers are joined by \n (no trailing newline) to unlock the next record.
+
+Records 1–20 (All 40 Sub-Puzzles — smc_01.py, smc_lib.py, smc_run.py)
+Rec	Sub-puzzle A	Sub-puzzle B
+01	Postfix Scriptorium — 8-bit RPN operator bijection (ADD, SUB, MUL, XOR, ROL, MIX) with faulty calibration rows	Resonance Kernel — 9-tap FIR + bias with faulty rows and circularly rotated output
+02	Clockwork Oracle: Scrambled Register Bus — 20-register reversible VM	State Bus — Mealy transition-table inference (state, input, output, next)
+03	Halfword Machine — Opcode map recovery (XOR, ADD, ROT, SWAP, MIX)	Binary Lattice — 20-bit invertible affine map over 
+𝐹
+2
+F
+2
+	​
+
+
+04	Parity-Coupled Permutation — Bit perm XOR common parity XOR mask	Predicate Machine — Opcode-to-modulus {3, 5, 7, 11} conditional cell updates
+05	Sheared Codebook — Hamming(7,4) with faulty serializer	Latent Channel — Viterbi / DP hidden-state sequence decoding
+06	Integer Lifts — Exact integer updates c[i] += c * c[j]^2	Composite Register — Invertible affine map over 
+𝐹
+257
+F
+257
+	​
+
+ (5 faulty exports)
+07	Feedback Alphabet — Periodic key + AR(1) cipher mod 251 (1 faulty calibration cell; breaks up to 2 adjacent checks)	Noncommuting Operations — Updates c[i] += a*c[j] + b mod 65537
+08	Reversible Loom — 1-D reversible CA rule recovery	Prism Matrix — 6-channel field encoder + output permutation
+09	Masked Parity Volume — 6 data + 1 XOR parity bytes, permuted & XOR-masked	Physical Instruction Bus — 4-byte VM instruction decoding
+10	Broken Telegraph: Lost Codebook — Canonical Huffman + 4-lane interleaving + burst repair	Feedback Cell — S <- a*S + b*input mod 65537
+11	Rational Refraction — Rational function over 
+𝐹
+𝑝
+F
+p
+	​
+
+ with corrupted points	Frozen Recurrence — Order-11 linear recurrence mod 
+𝑝
+p
+12	Trellis Echo — 4-bit-history convolutional encoder recovery	Black Pendulum: Phantom Clock — Fixed-point mechanics v += imp - floor(x/d); x += v
+13	Circular Multiplication — Invertible circular-convolution kernel over 
+𝐹
+257
+F
+257
+	​
+
+	Rotated Bit Bus — 32-bit permutation + XOR mask (9 faulty probes)
+14	Locked Circuit: Clockwork Labyrinth — Time/key/door/switch shortest path	Unwritten Parities — Binary detector reconstruction via 
+𝐹
+2
+F
+2
+	​
+
+ elimination
+15	Projection Calc — Tomography grid (values 0–3) with faulty projections	Parity Cathedral: Twin Choirs — Two unrelated degree-7 polynomials over 
+𝐹
+𝑝
+F
+p
+	​
+
+ (tonelli_shanks)
+16	Nonlinear Parity — 8-bit degree-≤2 ANF permutation	Serial Operators — Sequential affine bijections over 
+𝐹
+65537
+F
+65537
+	​
+
+
+17	Extension Field Bus — Invertible affine map over 
+GF
+(
+2
+8
+)
+GF(2
+8
+) mod 
+𝑥
+8
++
+𝑥
+4
++
+𝑥
+3
++
+𝑥
++
+1
+x
+8
++x
+4
++x
+3
++x+1	Phase Mesh — Directed phase differences modulo 
+𝑚
+m
+18	Carry Cipher — Stateful affine cipher y = ax + b + S; S <- 3S + 5x + y over 
+𝐹
+257
+F
+257
+	​
+
+	Spectrum Card — Dual-tone 32-symbol audio modem with clock drift
+19	Network Projection — Undirected graph recovery from permuted noisy probes	State Echo — Offline deterministic Mealy FSM recovery
+20	Field of Mirrors — Unknown modulus recovery from result = (a*b + c) mod m	Packed Oracle — 3-byte reversible VM instruction decoding
+Record 21 (Final Flag)
+
+Decrypting Record 21 yielded smc/rec_21.txt:
+
+text
+BYPASS_CTF{7h3_pul53_r3fu53d_70_d13}
+
+
+
+Jackson's Lost Patrol
+Flag: BYPASS_CTF{7h3_5n0w_k3p7_0ur_53cr37}
+
+Solution Summary
+
+Survey Panel Calibration & caPT Decryption (Jacksons_Lost_Patrol.png)
+
+Extracted the Survey tEXt metadata and the caPT encrypted payload from the 186×31 image (six 31×31 panels).
+Recovered each panel's invertible affine transformation modulo 31 from the five colored anchors ([0,0], [1,0], [0,1], [7,13], [19,2]).
+Matched all 54 5×5 terrain sightings (9 per panel, under 
+𝐷
+4
+D
+4
+	​
+
+ dihedral symmetry with 2 misclassified cells each) to unique logical centers [panel, x, y].
+Hashed the compact JSON array of centers (84c2d823c04c88f5cbf98cb6421a44bf1d0746111117c3571cb3968be404380b), generated the HMAC-SHA256(SHA256(token), nonce || ctr) keystream, XORed and zlib-inflated caPT into Jacksons_Lost_Patrol_decrypted.png (310,595 bytes, matching SHA-256 874d903bf1fac1f9723f47400c37d48c146cc807863bf5fe58c0a6a9f9d97990).
+
+Broken Trail Atlas & Dispatch Recovery (inspect_plates2.py)
+
+Matched the six 11×11 plates (A–F) onto the 96×96 Base32 (A-Z2-7) glyph atlas and resolved the unique plate centers (35,7), (21,7), (7,77), (7,35), (35,35), (77,21) against range2 (identifying AE = 921 vs actual 784 as the single faulty distance).
+Read the underlying atlas glyphs at the numbered plate markers (01–16 on A, B; 01–15 on C–F) and Base32-decoded the 92-character sequence to obtain the initial dispatch: DISPATCH-BAB24261FF450D5F0081B4FD9ED84EE549AB4F0EDC23AD2F.
+
+Chained aSTr Bulletins (Records 1–17)
+
+Sequentially unlocked records 1 through 17 using XOR SHAKE256("BT" || seq_be32 || previous) + zlib.decompress by solving each bulletin's pair of JSON puzzles (solve_r1.py through solve_r16.py):
+01: Polyform exact cover + signed road offsets
+02: Damaged 24×24 nonogram + 3D knapsack
+03: Minimum-cost stable matching + noisy ultrametric dendrite
+04: Precedence/group-moment chronology + 2D similarity star registration
+05: Minimum-weight 56-gon triangulation + Sable Grammar morphological parsing
+06: Twofold class-constrained subset sum + minimum graph bisection
+07: Curfew voucher transit routing + noisy rotated grid walk
+08: Precedence TSP + noisy twin-plate star constellation registration
+09: Noisy quadratic clock drift + min-cost flow
+10: Rational homography RANSAC + constraint seating
+11: 3D survey frame alignment/trilateration + 3D point-cloud registration
+12: Clock-calibrated split-settlement ledger + 11×11 quadratic assignment
+13: Sequence alignment + bin packing with incompatibilities
+14: Modular affine clock recovery + shared-rig two-task crew scheduling
+15: 3D ray intersection + gate inference & curfew transit routing
+16: Noisy alias matching + anisotropic 2D landmark alignment
+Decrypting aSTr sequence 17 yielded the terminal flag: BYPASS_CTF{7h3_5n0w_k3p7_0ur_53cr37}.
+
+
+
+
+Ashen Testament 
+Read the disk image as sectors.
+The image was split into 512-byte sectors and scanned for the challenge’s record markers: CLK2 clock records, HIX2 hash-chain records, PLF2 fragments, PLX4 encrypted chunks, and the ASHN2 header.
+
+Calibrate the two clocks.
+The valid clock records showed that the two media used different offsets: +4311 for medium 0 and +6340 for medium 1. I used those offsets to compare fragment timestamps, allowing for up to 3 ticks of jitter.
+
+Follow and verify the hash chain.
+Starting from the digest stored in the ASHN2 header, I traced the HIX2 records backward. For each record, I paired its two PLF2 fragments and checked the reconstructed payload against its SHA-256 digest. This confirmed the chain and recovered the initial seed:
+DISPATCH-84FB9CCE9CC18DAB6F7C19E1EE1869C4F111ABEA6723CC54
+
+Unlock the layered archive.
+Each sequence’s PLX4 chunks were reassembled, XOR-decrypted using a SHAKE256-derived key, and zlib-decompressed. Sequence 1 used the recovered seed. Each later sequence used the two answers from the previous sequence, joined with a newline.
+
+Solve each sequence’s two records.
+The records used different puzzle types—such as constraint solving, graph searches, error correction, modular arithmetic, and decoding damaged archives. Each answer had to match its specified checksum or hash before it was trusted.
+
+Repeat through the final sequence.
+The verified answers unlocked the next layer, continuing through 55 sequences. In the last sequence, decrypting the final payload produced the flag directly.
+
+Flag: BYPASS_CTF{ashen_testament_f2bb92ca22d2d6683f745cf3da6b7e86}
+
+
+
+Ferrite Cathedral — Writeup
+Category: Crypto / misc · Points: 250 · Author: jasuskixd Flag: BYPASS_CTF{ferrite_cathedral_37dce52831380bc71f42511bdab8c12c}
+
+Beneath an abandoned hospital lies the sealed transcript of a forgotten Firefly experiment.
+
+One file: Ferrite_Cathedral.json.
+
+1. What's in the file
+Key	Contents
+instrument	"FC9". The name of the measuring device being simulated.
+bench + bench_format	18 rows a, b, c, (a·b + c) mod p. Known-answer tests used to find the field.
+degree	9. The degree of the instrument's hidden polynomial.
+streams[0..1]	Two streams. Each has 13 calibration rows (x, tag, y, export) and 44 samples rows (tag, export(sum), export(product)).
+packing	u16be coefficients; u16be length, data, crc32be, padding. This is how the recovered "dispatch" is packed into the numbers.
+archive	A chain of 61 hex ciphertexts plus a control block explaining how to decrypt them.
+The archive.control block spells out the whole chain:
+
+stream   = XOR SHAKE256(domain ASCII || sequence u32be || previous UTF-8); inflate zlib
+domain   = "FC"
+sequence = 1-based
+initial  = recovered dispatch
+previous = canonical record answers in printed order, joined by LF, no trailing LF
+terminal = UTF-8 flag
+count    = 61
+So the challenge has two halves:
+
+Stage 0: rebuild the instrument from the bench, calibration and sample data. This gives the recovered dispatch, the seed for entry #1.
+Stages 1–60: each archive entry decrypts to a JSON "folio" with two puzzles. Their answers are the key material for the next entry. Entry #61 decrypts to the flag.
+2. Stage 0: rebuilding the instrument
+2.1 Finding the field from the bench
+The bench rows claim r = (a·b + c) mod p. Taking the gcd of a·b + c − r over all rows gives 1, so not every row is honest. A few rows are deliberately bad ("ghost" readings), and that theme comes back throughout the challenge.
+
+A majority vote over primes near 2^16 settles it:
+
+for p in primerange(60000, 70000):
+    hits = sum((a*b + c) % p == r for a, b, c, r in bench)
+# best: p = 65539 with 15/18 rows matching
+Field: GF(65539), the smallest prime above 2^16, so every u16 value fits.
+Bad bench rows: indices 0, 6 and 12. Every 6th row is a decoy.
+Lesson for the rest of the challenge: never trust every reading. Fit robustly and discard outliers.
+
+2.2 Calibration and samples → the dispatch
+Each stream's 13 calibration points are evaluations of a hidden degree-9 polynomial over GF(65539). The tag/export columns mask the raw values. Ten points determine a degree-9 polynomial, so 13 points leave 3 spare. Those spares are used to reject corrupted readings: interpolate from subsets, keep the polynomial that most rows agree with (a RANSAC / Reed–Solomon-style decode), and drop the outliers. The 44 samples per stream (export(sum), export(product)) give extra consistency checks, because the sum and product of the two streams' outputs must agree with the recovered polynomials.
+
+The recovered coefficients are u16 values. They unpack under the packing rule into the dispatch (u16be length || data || crc32be || padding). The CRC32 check confirms the decode is correct.
+
+2.3 Decrypting an archive entry
+import hashlib, zlib, json
+
+def decrypt_entry(seq: int, previous: str, hex_ct: str) -> bytes:
+    ct = bytes.fromhex(hex_ct)
+    seed = b"FC" + seq.to_bytes(4, "big") + previous.encode()
+    ks = hashlib.shake_256(seed).digest(len(ct))
+    return zlib.decompress(bytes(x ^ y for x, y in zip(ct, ks)))
+
+previous = recovered_dispatch            # stage 0 output
+for seq, hex_ct in enumerate(archive["entries"], start=1):
+    pt = decrypt_entry(seq, previous, hex_ct)
+    if seq == 61:
+        print(pt.decode())               # -> the flag
+        break
+    folio = json.loads(pt)
+    answers = [solve(rec) for rec in folio["records"]]   # 2 puzzles per folio
+    previous = "\n".join(canonical(a) for a in answers)  # LF-joined, no trailing LF
+A wrong key doesn't fail quietly. zlib.decompress raises an error right away, so each folio either decrypts cleanly or the previous answers were wrong. That makes the chain self-checking.
+
+3. Stages 1–60: the folio chain
+Each decrypted folio is a JSON record with two puzzles. Their canonical answers, in printed order and LF-joined, are the previous string for the next entry. That's 120 puzzles in total.
+
+The puzzles are variations of the same instrument mechanics from stage 0 (field arithmetic over GF(65539), polynomial evaluation and interpolation, masked exports, sum/product cross-checks), with noise added on purpose. Two things mattered most:
+
+Canonical formatting. The answer must be the exact string form the folio asks for (printed order, no trailing LF). Any formatting difference changes the SHAKE256 keystream and breaks the next inflate.
+The "Ghost Instrument" puzzles were the hardest. They hide the true model among several corrupted readings, sometimes with more than one plausible fit. A single RANSAC pass was not enough, and the solve stalled at folio 22. The fix was iterative inlier peeling: fit the best model, remove its inliers, refit on the rest, and sample many more candidate subsets. The model that is consistent across the cross-checks is kept. After that change, the chain ran through all 60 folios.
+One off-by-one also cost time: the archive is 1-based, so folio 37 is entries[36].
+
+4. Result
+All 120 answers checked out (every folio inflated cleanly), and entry #61 decrypted to the terminal UTF-8 string:
+
+BYPASS_CTF{ferrite_cathedral_37dce52831380bc71f42511bdab8c12c}
+Note on completeness
+I re-checked the challenge file structure and stage 2.1 (p = 65539, bad bench rows 0/6/12) while writing this. The solver scripts for stage 0 and the 120 folio puzzles (solvers.py, drive.py) were lost when the sandbox reset, so sections 2.2 and 3 describe the method as it was used, not a re-run. The flag itself came from the original successful decryption of entry #61.
+
+
+
+# Clockwork Requiem: Writeup
+
+**Category:** Reversing / Crypto / Misc (multi-stage chain)
+**Given:** `Clockwork_Requiem.cvm` (702,333 bytes)
+**Prompt:** "A salvaged FEDRA terminal bears the remnants of a final evacuation order. Whatever happened afterward remains buried in history."
+
+## Flag
+
+```
+BYPASS_CTF{clockwork_requiem_f38c7f1ac5e4b2e2c79f95b27d2120c6}
+```
+
+The challenge has only one flag. It is the entire plaintext of the 61st and last archive record, which is 62 bytes long.
+
+---
+
+## 1. Overview
+
+The `.cvm` file has two parts:
+
+1. **A CVM3 virtual machine image.** This is a small reversible register VM with an obfuscated instruction set, plus 100 execution traces and a program with a known terminal state. Running the program backwards gives the "evacuation order" (the dispatch string).
+2. **A chained, encrypted archive of 61 records.** Each record holds two puzzles (`N.0` and `N.1`). The key for record N+1 comes from the canonical answers to record N's puzzles. The key for record 1 comes from the dispatch string.
+
+The flag can only be reached by solving all 60 puzzle records in order, which is 120 puzzles. Every record has to decrypt **and** zlib-inflate cleanly, so each set of answers is checked by the next record.
+
+```
+CVM3 VM ──reverse──▶ DISPATCH string ──key──▶ Record 1
+Record 1 answers ──key──▶ Record 2 ──▶ … ──▶ Record 60 answers ──key──▶ Record 61 = FLAG
+```
+
+---
+
+## 2. Stage 1: Reversing the CVM3 VM
+
+### 2.1 Machine model
+- The register file has 80 byte cells.
+- There are seven logical operations:
+
+| Op | Semantics | Inverse |
+|---|---|---|
+| XOR | `r[a] ^= b` | same |
+| ADD | `r[a] = (r[a]+b) mod 256` | subtract |
+| ROL | `r[a] = rol8(r[a], b mod 8)` | ror |
+| SWAP | swap `r[a]`, `r[b]` | same |
+| MIX | `r[a] = (r[a]+r[b]) mod 256` | `r[a]-=r[b]` |
+| MUL | `r[a] = r[a]*(b\|1) mod 256` | multiply by modular inverse of odd `b\|1` |
+| XORMIX | `r[a] ^= r[b]` | same |
+
+Every operation is a bijection on the state, so the whole program can be run backwards.
+
+### 2.2 Decoding the physical encoding
+Each instruction is three raw bytes `(raw0, op, raw2)`. The operands are masked:
+
+```
+a = raw0 ^ 0x75
+b = raw2 ^ 0x03
+```
+
+The raw opcodes map to operations as follows. I recovered this by fitting the 100 provided traces:
+
+| raw | op |
+|---|---|
+| 152 | XOR |
+| 154 | XORMIX |
+| 155 | MUL |
+| 156 | ADD |
+| 157 | MIX |
+| 158 | SWAP |
+| 159 | ROL |
+
+With this mapping the emulator reproduced **all 100 traces** exactly.
+
+### 2.3 Recovering the dispatch
+I started from the terminal state and applied the inverse of each instruction in reverse order. The initial state decodes to:
+
+```
+DISPATCH-9927B37413FDF6BD03939E75862524944384AA9E80D74667
+```
+
+Its embedded CRC matched. This is the "final evacuation order" from the prompt.
+
+---
+
+## 3. Stage 2: The chained archive
+
+### 3.1 Format
+- The archive has 61 entries. Each entry is a `u32 big-endian length` followed by that many ciphertext bytes.
+- Decryption for entry `seq`:
+
+```python
+key = SHAKE256(b"CR" + seq.to_bytes(4, "big") + previous.encode()).digest(len(ct))
+pt  = zlib.decompress(bytes(c ^ k for c, k in zip(ct, key)))
+```
+
+- For record 1, `previous` is the dispatch string. For every later record it is the **canonical answers of the previous record, joined with `\n` (LF) in printed order, with no trailing newline.**
+- The decrypted plaintext is a `CVM4` TLV container. Tags repeat (several SPEC/DATA blocks), so it has to be parsed as an ordered list, not a dictionary. Each record holds two specs, each with a title, a description, a "Canonical answer:" format and attached data (JSON, base64 binaries, WAV audio and so on).
+
+### 3.2 Why the chain is self-validating
+If any answer is wrong by even one character, the SHAKE keystream changes and `zlib.decompress` fails. A successful inflate of record N+1 therefore confirms both answers of record N. Many puzzles also have their own check (`answer_sha256`, an embedded CRC32, an archive digest), which I used before advancing.
+
+---
+
+## 4. Puzzle families and techniques
+
+The 120 puzzles come from about 30 recurring families, and the later records reuse them with new parameters. Below are the families and the method that solved each one.
+
+### Linear algebra and finite fields
+- **Frozen Recurrence / recurrence forecasting:** An order-k linear recurrence mod p, with one altered observation per trace. I used RANSAC: pick k random (window, next value) rows, solve mod p, and accept coefficients that leave exactly one mismatch in every trace. Then I forecast from the new seed.
+- **Field of Mirrors:** First I found an unknown prime by checking which prime in the interval satisfied all but 5 register tests. Next I fitted an affine tag calibration `(gain, bias)` while tolerating 3 bad pairs, and mapped row tags back to x. Then I ran **Berlekamp–Welch** decoding on the degree-8 sum and the degree-16 product with 8 errors, and split them into the two polynomials (sorted coefficient vectors).
+- **Serial Operators / Affine Transport:** Each letter is an affine map `x → m·x + c` over F_65537. I fitted each map from two probes, checked it against the rest, then inverted the program from the terminal value.
+- **Nonlinear Parity:** Each output bit is a degree-≤2 Boolean polynomial, with 37 ANF monomials. I solved over GF(2) from random subsets of samples, accepted the fit with the fewest errors, built the 256-entry permutation, inverted the ciphertext and checked the CRC.
+- **CRT / Congruence Matrix**, **Exponent Ledger**, **Residue Chronicle**, **Mixed radix:** Chinese remaindering and modular solving, with the faulty congruences dropped by consistency checks.
+- **Shares / polynomial division**, **Polynomial roots:** Interpolation and root finding mod p, checked by SHA.
+
+### Signal processing
+- **Quiet Carrier (DSSS):** I read the chip timing from the alternating-sign pilot: base 3 samples per chip, plus one extra sample on every 19th chip. For each start offset and candidate 31-chip code, I correlated the despread bits with the sync word. Then I despread, de-interleaved the Hamming(7,4) codewords column-major, corrected single-bit errors and checked the trailing big-endian CRC32 to pick the genuine frame.
+- **Resonance Kernel (FIR + bias):** I used RANSAC on 9-equation subsets (newest coefficient fixed to 1, coefficients in [-3,3], bias in [-50,50]) and accepted the kernel that fits all but the stated number of faulty readings. Then I tried every circular rotation of the capture, ran the inverse filter from the given history, and kept the rotation that yields printable ASCII with a matching CRC.
+- **Spectrum Card / audio:** Tone-pair (DTMF-style) decoding of WAV recordings, using a training recording for the symbol map and a 0.975 sample-rate factor.
+
+### Combinatorial search and optimisation
+- **Single-Pass Itinerary:** A Hamiltonian path from 0 to 14 with precedence constraints. I used Held–Karp bitmask DP (minimum cost, then the lexicographically smallest path).
+- **Viterbi** problems: dynamic programming with lexicographic tie-breaking.
+- **Coupled placement**, **Budget/knapsack**, **Balanced Severance**, **flow cost:** exact DP, ILP or min-cost-flow.
+- **Projection Calc:** A 6×6 grid with values 0–3, trusted row and column totals, and 60 projections of which 7 are corrupted. Z3 timed out, so I used RANSAC: pick 30 projections, solve least squares, round, and accept a grid with exactly ≤7 mismatches.
+- **Cage grids, Möbius grids, seating, exact cover / polyform foundry:** SAT and constraint solvers, plus a second-model check for uniqueness.
+- **Timetable / route schedules:** constraint search.
+
+### Cipher and VM recovery
+- **Clockwork Oracle: Scrambled Register Bus** (the stage-1 VM again, 20 registers): I inferred both the opcode bijection and the export permutation from compound traces only, by searching opcode assignments and narrowing the permutation candidates until each export slot had one source. Then I reversed the main program.
+- **Feistel**, **column cipher**, **carry cipher**, **two half-round cipher**, **Feedback Alphabet / Feedback Cell:** known-plaintext key recovery, then decryption checked by SHA.
+- **Postfix:** I recovered the token-to-operator mapping, for example `ez:XOR, ko:SUB, …`, then evaluated.
+- **Huffman (bit-flipped variant):** I rebuilt the code tree and found the flip positions (for example `46:4,251:2`).
+- **Reversible loom:** I solved the rotation parameter. In record 37 the exported rotation was `34` (`W−r`), not the calibration value `13`, and only the former opened record 38.
+- **Fractional Press**, **Prism Matrix**, **Lane permutation / masks**, **state bus**, **calibration film:** structural inversion with CRC checks.
+
+### Language puzzles
+- **Compound Lexicon:** Prefix-free lexemes of 2–4 letters. I ran constraint propagation over every way to split each 3-gloss example, narrowing each symbol's candidate set until every symbol had exactly one lexeme. Then I greedily decoded the long inscription, which is unique because the code is prefix-free, and checked the length and CRC.
+- **Sable Grammar (Fractured Dialects):** I segmented affixes (subject/object, number, tense), aligned word order by tense, inferred irregular plural stems, and glossed the 32 queries.
+
+### Storage and transport
+- **Differential Stream:** I parsed the frame headers (`seq u16, parent CRC u32, len u16, CRC u32`), undid the byte-wise XOR chain with `(parent_crc ^ seq*41) & 255`, discarded replicas with bad lengths or CRCs, followed the parent links, and checked the terminal CRC and the archive SHA-256. The answer is the 48 bytes at offset 256.
+- **Overlapping export**, **Split Codeword**, **erasure shards** (record 33: 8 groups × 12 shards, one missing and two corrupt per group, found by interpolation).
+
+---
+
+## 5. Representative solvers
+
+### 5.1 Frozen Recurrence (RANSAC over GF(p))
+```python
+def check(c, t):
+    s = t[:K]; bad = 0
+    for j in range(K, len(t)):
+        v = sum(c[i]*s[-1-i] for i in range(K)) % P
+        s.append(v); bad += v != t[j]
+    return bad == 1                      # exactly one altered value per trace
+
+while True:
+    rows, b = [], []
+    for t in random.sample(T, K):
+        j = K + random.choice([0,0,0,1])
+        rows.append([t[j-1-i] for i in range(K)]); b.append(t[j])
+    c = solve_mod(rows, b, P)
+    if c and all(check(c, t) for t in T): break
+```
+
+### 5.2 Resonance Kernel inversion
+```python
+for r in range(n):                       # unknown circular rotation
+    y = S[r:] + S[:r]; s = H[:]
+    for t in range(n):
+        s.append(y[t] - bias - sum(k[j]*s[-j] for j in range(1, 9)))
+    m = s[8:]
+    if all(32 <= c < 127 for c in m) and zlib.crc32(bytes(m)) == crc:
+        msg = bytes(m).decode()
+```
+
+### 5.3 Nonlinear Parity (degree-2 ANF over GF(2))
+```python
+mons = [()] + [(i,) for i in range(8)] + list(itertools.combinations(range(8), 2))
+feat = lambda x: sum(1 << k for k, m in enumerate(mons) if all(x >> i & 1 for i in m))
+# per output bit: solve 45 random samples over GF(2), keep the fit with fewest errors
+perm = [sum(par(co[b] & feat(x)) << b for b in range(8)) for x in range(256)]
+```
+
+### 5.4 Differential Stream
+```python
+w = (par ^ (seq*41)) & 255; prev = 0; p = bytearray()
+for s in payload:
+    prev = s ^ w ^ prev; p.append(prev)
+if zlib.crc32(p) == crc: frames.setdefault(seq, []).append((par, crc, bytes(p)))
+# then walk seq=0,1,… choosing the replica whose parent CRC links
+```
+
+### 5.5 Serial Operators (affine maps over F_65537)
+```python
+for L, pts in probes.items():
+    (x1,y1),(x2,y2) = pts[:2]
+    m = (y1-y2) * pow(x1-x2, -1, p) % p; c = (y1 - m*x1) % p
+    F[L] = (m, c)
+v = terminal
+for L in reversed(program):
+    m, c = F[L]; v = (v - c) * pow(m, -1, p) % p
+```
+
+---
+
+## 6. Chain log (selected answers)
+
+Each row's answers were the key for the next record. "✓" means the puzzle's own SHA or CRC check passed. In every case the next record also decrypted cleanly.
+
+| Rec | Puzzle(s) | Key result |
+|---|---|---|
+| 0 | CVM3 VM reversal | `DISPATCH-9927B374…D74667` ✓ CRC |
+| 1 | Interaction Ghost; Exponent Ledger | `…\|I00,I01,…,I42`; `K2RPS2ASBUMBL9L4PDRYYLFRNW5AYFBH` |
+| 2 | Rotated Bit Bus | `EDYLSXH69QE6A5RM3RQXKUJBY6QXRCC2` |
+| 3 | Split Codeword | `13,16,39,63,104,212,213,245,247` |
+| 4 | Quiet Carrier | `U9ELZ34CU8DMNDFERLCP68HM892DCMJ6` ✓ CRC |
+| 5 | Circular Multiplication | `95N988RMPY5SPJNHL6TSDRDJS6MU8VWS` |
+| 6 | Affine Transport | `2JIQGEWCYO5F4WZB76CRLOS3ATJ7WZJKNAWHQPK2FCAWEMOJ` |
+| 7 | Composite Register | `LKJNQ8GMMWNZUERWW95VBD8VNHD3U2DA` |
+| 8 | Resonance Kernel | `PLRRUZS6…EFRZUEGYLBQX\|1,-3,2,-1,2,2,-2,1,3,-4` ✓ CRC |
+| 9 | Locked Circuit | `122\|DLLLULL…RRRRDD` |
+| 10 | Projective Alphabet | `AXCF5PDXQ7WVWTGGWVVSP3XGGK7PGEVF` |
+| 11 | Serpentine Film | `GSYK32INJGURRITT5KYIPVXDFGHK53TY` |
+| 12 | Residue Chronicle; Factory Interlock | `1029187…4693\|C01,C03,C04,C08,C13`; `36\|0,1,0,1,2,2,3,0,3,4,2,3,4,1,4` |
+| 13 | Feedback Alphabet; Itinerary | `WBMBHK7UK38S5S9D2BJDCEU3ZVQ48EY8` ✓; `597\|0,12,2,13,…,14` |
+| 14 | Register Bus VM; Mixed radix | `56177b1d…\|2,17,14,…\|21:MIX,…`; `3406065859913` ✓ |
+| 15 | Archive; CKY grammar | `BRHXCGQ6OCRY6NO3525I3JAOZ6DAIEH3N7BBNX7KZNWYMDCT` |
+| 16 | Lane map; CRC chain | map `[7,4,6,3,2,1,5,0]`, masks `[206,179,…]` ✓ |
+| 17 | Feedback cell | initial state `32300` ✓ |
+| 18 | Huffman; Nonlinear Parity | `BSXQN8AR…\|46:4,274:3\|4:5,5:4,D:6,E:7`; ✓ CRC |
+| 19 | Exact cover; inverse lifts | `8,22,27,16,19,2,-16,28` ✓ |
+| 20 | Bitplane archive; poly roots | `198295,201486,…,606693` ✓ |
+| 21 | Calibration film; routes | ✓ hash |
+| 22 | Twin polynomials; inscriptions | 12/12 inscriptions ✓ CRC |
+| 23 | Recurrence; grid | 70 traces fit; `13746285845673…` |
+| 24 | Feistel; sensor | `CU6NUPXXMNH5MQS8438AAXVZHKYGCX2T` ✓ |
+| 25 | Registry; masks | masks `21,31,27`, polarities `100` ✓ CRC |
+| 26 | Projection Calc; state machine | `222313310133…` ✓ |
+| 27 | Knapsack; sensor | `1576\|B01,B04,…,B23` |
+| 28 | Compound Lexicon; bus | ✓ SHA |
+| 29 | Overlap source; CRC | checksum `1939578419` ✓ |
+| 30 | Placement; Differential Stream | `[0,10,5,8,1,9,6,3,7,4,2]` cost 7525 ✓ |
+| 31 | Feedback cell; alignment | `26169` ✓ |
+| 32 | Symmetric graph; flow | cost `176897249` |
+| 33 | Sable Grammar; erasure shards | 8 groups recovered |
+| 34 | Fractional Press; Prism Matrix | ✓ CRC ×2 |
+| 35 | Postfix; audio | `ez:XOR,ko:SUB,mi:ADD,ra:MIX,su:MUL,ve:ROL` ✓ |
+| 36 | Field of Mirrors; Balanced Severance | `65543,44052,4763\|…`; `1969\|0,1,2,5,…` |
+| 37 | Subset transcript; Loom | `2,4,5,7,…,33` ✓; `212,34,79882005002145,121120615418300` |
+| 38 | Carry cipher; seating | `2LSFQBF35LKMDTQF9Q8KWKFHMZ9YZVWW` ✓ |
+| 39 | Viterbi; column cipher | cost 771; `7R5WXJUEDT7ZRRX97V4PNDTVLVLA3VJU` ✓ |
+| 40 | CRT; half-round cipher | `669932203,…`; `CS3WTVE7DU4CV9K4SHLV7SEV2QWERETN` ✓ |
+| 41 | Exponent; Residue Chronicle | `HDPUYBYAGWXWK6EPBGGU5U58ZNRFNMX5` ✓ |
+| 42 | Möbius; cage grid | `XW942FB5…` ✓; unique grid |
+| 43 | State bus; postfix | ✓ SHA, ✓ CRC |
+| 44 | Shares; budget | remainder 0 ✓; `1506\|B00,…` |
+| 45 | Column cipher; circular mult | both ✓ SHA |
+| 46 | Timetable; Huffman | `…\|Q078\|214\|33`; `V86YBRVF…\|46:4,251:2\|…` |
+| 47 | Calibration film; roots | both ✓ |
+| 48 | Prism Matrix; overlapping export | 101/101 cells consistent ✓ |
+| 49 | Loom; Viterbi | `84,21,…`; cost 843 |
+| 50 | Feedback Alphabet; lanes | `4WDBWSEWFETESWF659AJHKMNRSSPFR7G` ✓ |
+| 51 | Coupled placement; sensor | `7,1,2,3,4,6,10,8,9,5,0\|8273` |
+| 52 | Spectrum Card; polyform foundry | ✓ CRC; unique cover |
+| 53 | Feedback cell; affine transport | `38407` ✓ |
+| 54 | Fractional Press; Congruence Matrix | ✓ CRC; `526741447,…` |
+| 55 | Compound Lexicon; Field of Mirrors | `LB6DYNUNS6…ES` (140 symbols ✓ CRC); prime 65537, gain/bias `20652,52669` |
+| 56 | Frozen Recurrence; Register Bus | `26392,16960,…\|65358,…`; `71dfbcc4d69f9ff45105f50751fbe14ce718e904\|7,0,11,…\|42:ROL,74:SWAP,118:XORMIX,120:ADD,130:MIX,216:MUL,230:XOR` |
+| 57 | Resonance Kernel; Sable Grammar | `NGTR8AFJ…LEHBER7\|1,3,2,-2,-2,2,3,1,3,-3` ✓ CRC |
+| 58 | Quiet Carrier (overlapping); Nonlinear Parity | `3VKQLZ48NVNEGXZHM9YCUJTW92WPCBRM` ✓ CRC; `L5JRV4JV…53DN` ✓ CRC |
+| 59 | Projection Calc; Differential Stream | `002233021130213012310012012000112113\|H01,H02,H08,H30,H31,H39,H57`; `BQRYDYTME5VPNJDENLZHHVLXUVX6VAX7RONC5JTCRLKGJZ5I` ✓ |
+| 60 | Single-Pass Itinerary; Serial Operators | `593\|0,1,5,9,7,3,12,6,11,10,8,13,2,4,14`; `10459` ✓ SHA |
+| **61** | **Final record** | **`BYPASS_CTF{clockwork_requiem_f38c7f1ac5e4b2e2c79f95b27d2120c6}`** |
+
+---
+
+## 7. Notes and pitfalls
+
+- **The TLV tags repeat.** Parsing the container as a dictionary silently drops the second puzzle.
+- **The previous answer has no trailing newline** and is joined in printed order. Getting this wrong breaks the chain at once.
+- **Record 37 loom:** The rotation in the calibration (13) is not the exported value. The chain only accepted `34`.
+- **Record 52:** This record ships its own WAVs. Reusing audio extracted for record 35 gave garbage until I re-extracted it.
+- **Record 59:** Z3 timed out on the 6×6 projection grid with 7 faults. The randomised least-squares RANSAC solved it in seconds.
+- **Record 61** is not a CVM4 container. It is the raw flag bytes, which is how the end of the chain shows itself.
+
+
+
+# Cordyceps Transmission — Writeup
+
+**Category:** Misc / Crypto / Coding theory  **Points:** 150  **Author:** jasuskixd
+**Flag:** `BYPASS_CTF{4_wh15p3r_5urv1v3d_7h3_5p0r35}`
+
+> A terminal recovered from an abandoned Cordyceps research site contains fragments of a Firefly dispatch that never reached its destination… Enough of the original information may still survive to recover the report.
+
+The challenge has three stages: fix the damaged outer container, rebuild the dispatch, then solve a chain of 20 encrypted "folios". Each folio's answers become the key for the next one. The last folio decrypts straight to the flag.
+
+---
+
+## 1. Outer container (`Cordyceps_Transmission.dat`, 92,750 bytes)
+
+| Offset | Content |
+|---|---|
+| 0–3 | Magic `SPC9` |
+| 4–7 | Little-endian u32 JSON length = 8,482 |
+| 8–8,489 | JSON manifest |
+| 8,490– | 84,260-byte encrypted archive |
+
+The manifest holds **11 error-correcting records**, each using a different code:
+
+1. Extended Hamming
+2. BCH-style cyclic code
+3. Golay
+4. Reed–Muller
+5. Generic linear code (syndrome decoding)
+6. Convolutional code (Viterbi)
+7. F257 polynomial evaluation (Reed–Solomon style)
+8. Quaternary repetition (majority vote)
+9. Product code (row/column parity)
+10. Canonical prefix code
+11. Punctured parity code
+
+I decoded each record. The manifest's recipe then builds the archive key:
+
+```
+key = SHA256( hex_lower( rec1 || rec2 || … || rec11 ) )
+```
+
+The payload is XORed with an HMAC-SHA256 keystream (nonce `1d0f42fedf34ac3aa2710e469fb4de85`) and then zlib-inflated. The result is 109,567 bytes, and its SHA-256 (`8ab3dcc5…2270`) matches the manifest.
+
+## 2. Dispatch recovery
+
+The inflated archive (edition 4) holds the **dispatch** as an F257 evaluation table. Each 8-byte block is a polynomial of degree ≤ 7 with its coefficients stored constant-first. Some evaluations are erased (null), and exactly five of the surviving ones are wrong. **Berlekamp–Welch** decoding on each block, followed by trimming to 57 bytes, gives:
+
+```
+DISPATCH-A836A0D8EB07744711BE21F4D29E8EC2E191732CFEA89A7B
+```
+
+Its CRC32 is `3267155675`, which matches.
+
+## 3. The folio chain
+
+```
+stream_i = SHAKE256( "SC" || u32be(i) || previous_utf8 )
+folio_i  = zlib_inflate( ciphertext_i XOR stream_i )
+previous = (dispatch for i=1) else canonical answers of folio i-1 joined by "\n"
+```
+
+Each folio has two puzzles, and most give a SHA-256 or CRC32 of the expected answer. Folio 20 decrypts to the UTF-8 flag. The fact that each folio decrypts to valid JSON also confirms the previous answers were right.
+
+### Folio 1
+- **Projective Alphabet:** Reused the solver from Cordyceps Census. Answer: `RUXCFG43E7RZ92MSBJMTYTK8VQQBRS4F`.
+- **Interaction Ghost:** Reused the Census solver. Answer: `3,5|3,9,11,-1,12,6,-1,5|I00,I02,I04,I08,I13,I14,I17,I20,I23,I29,I38,I39,I40,I42`.
+
+### Folio 2
+- Recovered the 32-symbol prefix-free inscription lexicon and decoded the message.
+- Undid the bit permutation on the Hamming-coded stegogram and decoded it. The SHA-256 matched.
+
+### Folio 3
+- Recovered a GF(2) affine lattice map by Gaussian elimination over GF(2).
+- Recovered the byte-affine transport. The SHA-256 matched.
+
+### Folio 4
+- **Sheared Hamming codebook:** Decoded it and checked the CRC.
+- **6×6 projection grid:** Rebuilt it as a 0/1 integer program (SciPy MILP), which found exactly 7 damaged IDs.
+
+### Folio 5
+- Solved the exponent channels and the rotated bit bus. Both SHA-256 checks passed.
+
+### Folio 6
+- **Textile codec:** Reversed move-to-front and then the Burrows–Wheeler transform for 16 chunks. Every chunk CRC and the terminal CRC chain checked out, and so did the SHA-256 of the message-only concatenation.
+- **Broken directory:** Reused the Census solver.
+
+### Folio 7
+- Decoded the parity-coupled permutation, and the SHA-256 matched.
+- **Latent channel:** Reused the Census solver. Answer: `834|GDFBFGDFGDFB…GGGG`.
+
+### Folio 8
+- **Feedback Alphabet:** The cipher is `c[i] = m[i] + k[i mod T] + a·c[i-1] (mod 251)`. I tried every `a ∈ [0,251)` and `T ∈ [5,10]` and took a majority vote for each key residue. This gave `a = 65`, `T = 6`, with 565 of 567 probe cells agreeing (the outliers are the bad calibration cell). Then I recovered the shared IV and decrypted. Answer: `YSR3VXF8Z5LZ2S4VZ2YAKVCDSAPKTS7D`, and the SHA-256 matched.
+- **Column Cipher:** The blocks are 7 wide. For each output column, exactly one input column stays consistent with a bijection, so the permutation is `[5,4,2,6,0,3,1]`. With the permutation known, the 32-symbol substitution table followed. Answer: `88TCJ49MCZH7FCXJMDAS3GS7J587ZE4T`, and the SHA-256 matched.
+
+### Folio 9
+- **Prism Matrix:** A six-channel affine map over F31 with chained blocks, an output permutation and damaged calibration samples. Reused the Census solver.
+- **Root Register:** A monic degree-9 polynomial over p = 1,000,003. I evaluated it at every field element with NumPy and kept the zeros. Answer: `75223,157357,311916,607614,626532,679490,876733,933618,954192`, and the SHA-256 matched.
+
+### Folio 10
+- **Anonymous Erasure Rows:** Mapped the lane labels to x values using the calibration table. Each stripe is a degree-5 polynomial over F257, so I interpolated it, checked it against every packet, and read the coefficients as ASCII. The SHA-256 matched.
+- **Phase Mesh:** Mod-257 differences on the full graph of 55 nodes with 260 altered edges. Reused the Census solver.
+
+### Folio 11
+- **Carry Cipher:** Reused the Census solver.
+- **Field of Mirrors:**
+  1. The prime in [65000, 66000] that satisfies all but 5 register tests is **65543**.
+  2. Fitting a line through the tag calibration gives gain **26432** and bias **61884** (12 of 15 pairs agree).
+  3. Each row's unordered pair {f(x), g(x)} gives clean values of `S = f+g` (degree 8) and `Q = f·g` (degree 16). I ran Berlekamp–Welch on both, with 8 errors.
+  4. I took the polynomial square root of `S² − 4Q` to get `H = f − g`, so `f, g = (S ± H)/2`.
+
+  Answer: `65543,26432,61884|4755,53679,784,8190,21212,9941,19339,55871,18219|25276,11296,18553,29984,26892,18293,6015,3710,1221|5922,7073,12507,13663,24254,43161,43242,64742`.
+
+### Folio 12
+- **Broken Telegraph:** Brute-forced every placement of the 4 missing code lengths {4,5,6,7}, built the canonical Huffman codebook, and tried every burst of length 2–4 in both windows. For each candidate I de-interleaved the 4 lanes, decoded, and checked the length (86) and CRC32. Exactly one solution was left. The bursts are `51:4,263:4` and the missing lengths are `7:7,9:6,M:5,Q:4`. Plaintext: `L925YAFAK6GPA4SEXRAGJNTAB7ZVY9JUVLYC9PX4HAEVRJRZL82TK6ADP6A8G7N94S7V9U766D9HZ7D5ASZH8B`.
+- **Extension Field Bus:** An affine map over GF(2⁸) (polynomial 0x11B). I solved each output row with RANSAC plus Gaussian elimination over GF(256), then inverted the map on the target. Answer: `SZNVGCKN8GXMZB77WJZQMTJL39KRC6XN64LXWLBNPBC39RPR`, and the SHA-256 matched.
+
+### Folio 13
+- **Residue Chronicle:** Fitted gain and bias for each prime channel from its test vectors (2 faults each) and undid them to get the real residues. I ran random CRT subsets until the result was below 2¹⁵⁰ and exactly 5 channels disagreed. Answer: `721830273536809604259850482012089211102433708|C06,C14,C19,C21,C22`. The SHA-256 of its 19-byte big-endian form matched.
+- **Circular Multiplication:** Solved for the 17-tap circular kernel over F257 from the probes (all 25 agree), then inverted the circulant on the target. Answer: `YBKBA34VFKEF5WQDY4N96DE3TF6D38H8`, and the SHA-256 matched.
+
+### Folio 14
+- **Weighted Syntax:** CKY dynamic programming, minimising cost first and then the serialized tree lexicographically. Optimum cost: **123**.
+- **Unwritten Parities:** 63 unknown cells in a 13×13 image. Gaussian elimination over GF(2) on the parity equations gave a unique image, and the CRC32 of the 169 digits matched.
+
+### Folio 15
+- **Triangular Function:** Reused the Census solver.
+- **Scarred Inscription:** Each copy has one insertion or deletion plus one substitution. I took a copy of length L±1, tried every single-character fix, then every substitution. A candidate had to match the CRC32 and be within edit distance 2 of all 9 copies. Exactly one original remained per record, and I joined them in index order.
+
+### Folio 16
+- **Stripe Morgue:** Shard layout: a 10-byte group tag, a 1-byte x coordinate, then 20 big-endian u16 residues. Shards fall into 8 groups. Each column is a degree-7 polynomial over F257, so I ran Berlekamp–Welch with 2 errors per column. Read row-wise, the coefficients give frames of index, length, text and CRC32, and every frame CRC matched. The 16 shards that disagreed with the decoded polynomials are the bad ones.
+- **Sequence Alignment:** Edit-distance DP from the end backwards, then a forward walk taking the first optimal step in order D < I < M. Answer: `125|MMMMMMMMMMMMMMMMMIMMMMMMIMMDMMDMIMMMMMIMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMIMMIMIMMMMMMMDMMMIMMMMMMDIMMM`.
+
+### Folio 17
+- **Twin Choirs:** The same sum/product method as Folio 11 over p = 65537, with degree 7, 9 bad pairs and 4 erasures skipped. Answer: `861,27369,62937,18488,64679,31340,10049,25130|62317,46911,39968,27517,19270,10586,18144,27123|5636,7441,16083,17221,17950,18419,19390,21480,23749`.
+- **Fractional Press:** Exact arithmetic decoding with Python `Fraction`, so there's no precision loss. That gives 96 characters, and the CRC32 matched. Answer: `9DZ8P4ZQRP2NLQFLQLTQCAV3MYZU7EAQBV24PPJ9GZYUD98AJJDVVPGVH3ZPBYA8BP6AJQWP2QEXQMLWXQJ9EXKU36QFDMYJ`.
+
+### Folio 18
+- **Resonance Kernel:** RANSAC with exact rational solving over the 41 trials gave kernel `[1,-1,2,-2,-2,2,-2,-2,3]` and bias `-9`, with exactly 9 faulty trials. I inverted the filter using the 8 history samples. Rotation 0 gives printable ASCII and the CRC32 matched. Message: `7YUTDZHZ9ZZZG249HRNSRNBCYR7PHFFYJRP8GKV9NF535D8RAEGFUXZSCEBD2ZZCGYD32XFLGMD6RJTZLGPWZMK6DLAH6JUZ`.
+- **Frozen Recurrence:** Recovered the order-11 linear recurrence mod 65537 with RANSAC. Every trace then has exactly one altered value, as the puzzle says. Then I forecast 32 terms from the terminal seed.
+
+### Folio 19
+- **Numbered Shares:** Reused the Census solver. Answer: `56199,8267,13338,35950,47358,39667,58460,35393,21132,36892,25112,24605`.
+- **Mixed Radix:** Reused the Census solver. Answer: `1604938689835`.
+
+### Folio 20 → flag
+Decrypting the last archive with the Folio 19 answers gives the terminal record:
+
+```
+BYPASS_CTF{4_wh15p3r_5urv1v3d_7h3_5p0r35}
+```
+
+---
+
+## Key techniques
+- **Berlekamp–Welch / Reed–Solomon decoding** over prime fields. This was used repeatedly: the dispatch, Stripe Morgue, Field of Mirrors and Twin Choirs.
+- **Sum/product trick for unordered pairs:** decode `f+g` and `f·g` separately, then use `f−g = √(S²−4Q)`.
+- **RANSAC with exact solving** to ignore a known number of corrupted calibration records.
+- **Gaussian elimination over GF(2), GF(256) and F_p.**
+- **Exhaustive search plus CRC checking** for small discrete unknowns, such as Huffman lengths and burst positions.
+- **Exact rational arithmetic** for arithmetic coding.
+
+## Note on Cordyceps Census
+The Census flag from `Cordyceps_Census_2.csv` (`BYPASS_CTF{cordyceps_census_d2cb6be32e9057854b43abc5ade69799}`) was **rejected**. That file's control row marks it as the *second set*, so it isn't covered here. Several of its solvers were reused above.
+
+# Nocturne Relay — Writeup
+
+**Category:** Forensics / Audio / Misc (250 pts)
+**Author:** jasuskixd
+**Given:** `Nocturne_Relay.wav`
+**Flag format:** `BYPASS_CTF{...}`
+
+## Flag
+
+```
+BYPASS_CTF{nocturne_relay_155faf4e66694bf62f8d6094d2c275e6}
+```
+
+---
+
+## TL;DR
+
+1. The WAV carries a hidden **side channel in L−R** (left minus right). Decoding it (Hamming(7,4) + column interleave + CRC-checked packets + zlib) gives a **dispatch key**.
+2. Two undocumented RIFF chunks, **`nIDX`** and **`nARC`**, hold an index and an **encrypted 61-record chain**.
+3. Each record is unlocked with the **answer of the previous record**: `XOR(ciphertext, SHAKE256(b"NR" || seq:u32be || prev_answer))`, then zlib → `NRC4` + JSON puzzles.
+4. Records 1–60 each contain one or two puzzles (signal processing, finite fields, CSP, compression, audio modems…). Each puzzle has a hash/CRC check, so every answer can be verified before going on.
+5. Record 61 decrypts straight to the flag.
+
+---
+
+## 1. Initial triage
+
+```
+RIFF/WAVE, PCM, stereo, 16-bit, 8000 Hz, 8,549,346 bytes
+```
+
+Walking the RIFF chunks shows `fmt `, `data` and some non-standard chunks:
+
+| Chunk | Contents |
+|---|---|
+| `nrly` | Plain-text spec for the "NR2" side channel: pilot `0123456789ABCDEF`, 600/480-sample packets, DTMF lines, Hamming(7,4) with column interleaving, packet layout, zlib |
+| `nIDX` | Index for a 61-record chain |
+| `nARC` | Encrypted archive, stored inside audio samples |
+
+You can list them with a small RIFF chunk walker (`struct.unpack('<4sI', ...)`, which skips padding bytes).
+
+## 2. Stage 1 — side channel (L − R)
+
+Both channels sound alike. The data sits in their **difference**:
+
+```python
+side = left.astype(int) - right.astype(int)
+```
+
+Following the `nrly` spec:
+
+- Sync on the pilot `0123456789ABCDEF`. Symbols are DTMF-style tones (Goertzel per symbol window).
+- De-interleave by column, then run **Hamming(7,4)** to correct single-bit errors.
+- Packet format:
+  ```
+  "NR" | idx:u8 | total:u8 | stream_crc:u32be | len:u8 | data | crc:u32be
+  ```
+- Keep only packets whose CRC32 checks out, order them by `idx`, join them, check `stream_crc`, then zlib-decompress.
+
+Result:
+
+```
+DISPATCH-8BCA4C20891185CEC89E713653528083E810976A49B54148
+```
+
+This dispatch key starts the record chain.
+
+## 3. Stage 2 — the hidden archive (`nIDX` / `nARC`)
+
+- `nIDX` describes a chain of **61 records**.
+- `nARC` is packed into audio samples. Read it as little-endian u16 samples and take the **low nibble** of each one. Two nibbles make a byte, **high nibble first**.
+- The rebuilt byte stream is a list of **u32le length-prefixed ciphertexts**.
+
+### Record decryption
+
+```python
+from hashlib import shake_256
+import zlib
+
+def dec(seq, ct, prev_answer: str):
+    ks = shake_256(b"NR" + seq.to_bytes(4, "big") + prev_answer.encode()).digest(len(ct))
+    pt = zlib.decompress(bytes(a ^ b for a, b in zip(ct, ks)))
+    assert pt[:4] == b"NRC4"
+    return pt   # NRC4 + length-prefixed JSON puzzle records
+```
+
+- Record 1 uses the dispatch key as `prev_answer`.
+- Record *n+1* uses the exact answer to record *n*.
+- Each record's JSON gives one or two puzzles plus a **SHA-256 / CRC32** of the expected answer. You can check every answer offline before trying the next decryption.
+- The combined answer of a record is its puzzle answers joined in the format that record states.
+
+## 4. Stage 3 — the 60-record puzzle chain
+
+Many puzzle types come back with new data, so solvers were reused. Notes on each record follow, with the key insight or trap.
+
+### Records 1–14
+Solved in order to set up the base solvers. These include the sheared codebook (rec 4), the alphabet reorder (rec 7), the projection grid (rec 12) and the lane permutation (rec 13). Each was checked against its supplied hash.
+
+### Record 15 — Textile / BWT archive (the hardest blocker)
+- 16 blocks, `terminal_crc32 = 79640760`, `archive_sha256 = 290b99cf…f706`.
+- 56 "weave" files, 133–145 bytes. Header: `CRC32:u32 || size:u16 || prev_crc_low:u8`, with run bytes from offset 7.
+- The calibration section gives a 95-char alphabet and 4 noisy observations per MTF start index (at least 3 correct), so majority vote rebuilds the MTF table.
+- **Trap:** the RLE expands the **MTF indices before each move-to-front update**, not the decoded characters. With the wrong order only 3 blocks passed CRC. With the right order all 16 block CRCs, the terminal CRC and the archive SHA-256 pass.
+- After that: inverse BWT with the primary row → plaintext.
+
+### Record 16 — Recurrence filter + point-cloud transforms
+The recurrence filter gave CRC-valid ASCII and its coefficients. All 5 point-cloud transforms had exactly 21 matches. **Trap:** negative axes are written as `-1` in the answer.
+
+### Record 17 — Calibration film + spread-spectrum audio
+The film answer was SHA-256 checked (48 bytes). The audio pilot has chip length 3 with an **extra sample every 19 chips**. Despread at start 80, code 7, **negative polarity** → 32-char message, CRC valid. The overlapping frame is a **decoy**.
+
+### Record 18 — Rational function over GF(p)
+Fit a degree-5 numerator over a monic degree-4 denominator while rejecting 12 corrupted x-values. A 17×17 linear solve then undoes a circular convolution. SHA-256 OK.
+
+### Record 19 — Differential stream + image plates
+Two CRC-valid frames chain to the archive length, terminal CRC and SHA-256. For the image part, search fiducial lattices and per-plate channel offsets. The 3 ordered fragments pass the combined CRC.
+
+### Record 20 — Nonogram + integer lift
+CP-SAT gives a **unique** nonogram (a second solution is infeasible). Reversing the integer-lift operations gives the initial vector (SHA-256 OK).
+
+### Record 21 — Overlapping export + reversible loom
+The first bit-order guess failed. Trying the equivalent bit-order conventions found **rotation 24**, which unlocks record 22.
+
+### Record 22 — Recurrence forecast + state bus
+Recover the recurrence, forecast 32 samples, and match the traversal hash.
+
+### Record 23 — Affine maps
+A robust GF(2) affine-map fit decodes the capture words. A composite affine map over F257 gives the message (SHA-256 OK).
+
+### Record 24 — Feedback alphabet cipher + coupled sensors
+Cipher period 9, multiplier 40. Sensor model: permutation `[3,6,7,5,4,0,2,1]`, gain 3, bias 45, plus the genuine coefficients and rejected IDs.
+
+### Record 25 — Bit-plane permutation + discrete log
+Rebuilding the plane permutation and polarity matches the digest. Discrete-log inversion gives the message.
+
+### Record 26 — Broken directory + pilot-burst audio
+Among 93 CRC-valid candidate blocks, exactly one chain fits block count, terminal CRC and SHA-256. Audio pilot bursts are 656 and 820 samples (ratio 41/40). Start at 161, sync on `R8XE7K`, then read the message plus a base-32 CRC.
+
+### Record 27 — CRT + field of mirrors
+The CRT congruences match the hash. The mirror field uses prime **65537**, an affine tag map, two polynomials and 8 corrupted points.
+
+### Record 28 — Polynomial roots + tiles
+A degree-9 polynomial gives 9 roots (hash OK). The 7×7 tile puzzle has a unique placement and orientation.
+
+### Record 29 — Feedback cells + numbered shares
+Pair consensus plus backward simulation gives the initial state. 12 coefficients come back from the numbered shares (Lagrange).
+
+### Record 30 — Pendulum + postfix program
+Map the operators, then run the program (CRC32 OK). **Trap:** clock shift is `-2`, not `-1`.
+
+### Record 31 — Label permutation + stripe parity
+Permutation `[3,2,1,5,0,4]`. A robust affine fit finds exactly 9 bad calibration IDs, and the CRC passes at 78 chars. The missing stripe lane comes back from **XOR parity**.
+
+### Record 32 — Damaged inscriptions + interaction model
+Rebuild all 12 inscriptions. The model uses features 3 and 4 and rejects 14 rows.
+
+### Record 33 — Residue mirror + Spectrum Card audio
+CRT gives a value < 2^105. For the audio part, training shows 624 samples/symbol (clock factor 0.975), alphabet `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, sync `YJWT6M`, and 64 + 7 CRC symbols. **Trap:** symbols switch between short and long durations. Matching only the 6-symbol sync gave about 94,700 false hits. Fix: measure the active span (51,012 samples, indices 278–51289). With 39 short + 38 long symbols, the durations solve to **624 / 702**. Decode from 278, short first, and the full CRC passes.
+
+### Record 34 — Bit-map probes + cage puzzle
+A bitwise majority over 64 probes gives the permutation/mask, with target `ACVC73WP9F3WPXXA8HDTTJ9MWVDE88H8`. CP-SAT solves the cage puzzle and proves it unique.
+
+### Record 35 — Network + relative survey
+Majority calibration plus RANSAC rebuilds a symmetric adjacency matrix. Survey frames chain outward from F0 (scale, axis permutation, sign, translation); each link has 10 good ties and there are 37 bad ties in total. **Trap:** the answer wants all **18 non-matching range IDs**, not only the 3 altered readings.
+
+### Record 36 — Twin choirs + probe target
+Two degree-7 polynomials come back from unordered evaluations (product degree 14). The probe-mapped target passes SHA-256.
+
+### Record 37 — Viterbi + mirrors
+Backward cost-to-go, then greedy lexicographically-minimal optimal path. The mirror part reuses the record 27 solver.
+
+### Records 38–60 — reuse with new data
+| Rec | Puzzles / approach |
+|---|---|
+| 38 | Audio carrier + triangular affine output solved bit by bit |
+| 39 | Rec 19 differential stream + rec 29 feedback cells (observation order adjusted) |
+| 40 | Rec 16 recurrence + rec 30 pendulum (`off=0` branch) |
+| 41 | Overlapping export + trellis; channel masks/polarities `[(19,0),(31,1),(17,1)]`, right-rotate `r mod 16`, MSB-first |
+| 42 | Feedback cipher → `Y7GUFXTKREPJAKYVT7JN2GZ8QW2XELEN`; GF(2) parity grid |
+| 43 | Rec 34 bit-map + rec 22 recurrence |
+| 44 | Conlang (`qu`/`za` case markers, `il`/`vor` number, `um`/`ak`/`es` tense) + rec 37 Viterbi |
+| 45 | Rec 35 survey beacon + rec 24 coupled sensors |
+| 46 | CP-SAT placement (unique) + two-half-round cipher probes |
+| 47 | Rec 35 network + rec 4 sheared codebook |
+| 48 | Per-channel affine mod p, 5 bad channels out of 24, CRT < 2^150; linear system over F257 |
+| 49 | Weighted alignment (tie-break D, I, M); phase mesh with exactly 260 bad readings |
+| 50 | Inverse probe permutation; mixed-radix probes → `1725569603953` |
+| 51 | Serial operators (per-letter affine mod p); binary lattice (GF(2) affine per bit) |
+| 52 | Rec 15 textile decoder + rec 12 projection grid |
+| 53 | Carry cipher (`a,b,S` linear solve) → `WUESSVXPD4MDVYXMK84VFPVNE46S42KT`; exponent calibration via discrete logs |
+| 54 | Rec 19 differential stream + rec 32 inscriptions |
+| 55 | Rec 33 residue + rec 32 numbered shares |
+| 56 | Rec 29 numbered shares + rec 20 integer lift |
+| 57 | Rec 20 nonogram + rec 26 broken directory |
+| 58 | State bus + CRT tables (RANSAC, drop 3 bad rows per table) |
+| 59 | Rec 13 lane permutation + rec 7 reordered alphabet |
+| 60 | Rec 36 twin choirs + rec 17 spread-spectrum audio (pick the output by CRC) |
+
+## 5. Final record (61)
+
+Running record 61 through the normal `dec()` fails the `NRC4` assertion, because the last record is not a puzzle container. Decrypt it with the same keystream but **without the `NRC4` check**:
+
+```python
+ks = shake_256(b"NR" + (61).to_bytes(4, "big") + ans60.encode()).digest(len(ct61))
+print(zlib.decompress(bytes(a ^ b for a, b in zip(ct61, ks))))
+```
+
+Output:
+
+```
+BYPASS_CTF{nocturne_relay_155faf4e66694bf62f8d6094d2c275e6}
+```
+
+---
+
+## Lessons / gotchas
+
+- **Look at L−R** whenever a stereo file sounds "normal". Data hidden in the difference doesn't show up in a normal listen.
+- **Walk every RIFF chunk.** Players ignore unknown chunks like `nIDX`/`nARC`.
+- **Trust the checksums.** Each puzzle ships its own SHA-256/CRC, so every guess (bit order, sign, clock shift, rotation) can be tested offline.
+- Recurring traps: RLE-before-MTF order (rec 15), sign/axis conventions (rec 16), decoy frames (rec 17), off-by-one clock shifts (rec 30), alternating symbol durations (rec 33), and "which IDs" wording (rec 35).
+- Build **reusable solvers** early. Records 38–60 are mostly earlier puzzle types with new data.
+
+
+# Palimpsest Index — Writeup
+
+**Category:** Forensics / Misc (multi-stage) · **Points:** 250 · **Author:** jasuskixd
+**Flag:** `BYPASS_CTF{palimpsest_index_3728eedc6adafdd0ff6359cb547e105e}`
+
+> A recovered FEDRA archive holds the last surviving account of a quarantine zone's mysterious collapse.
+
+Handout: `Palimpsest_Index.img` (2,354,688 bytes).
+
+---
+
+## TL;DR
+
+1. The image is a custom sector format (`PALM2`) with four sector types: `CLK2`, `HIX2`, `PLF2`, `PLX4`.
+2. Rebuild a 24-record hash chain from `HIX2` headers and `PLF2` fragment pairs. Inflating it gives a dispatch key: `DISPATCH-DA1A39E06F54B507FA8DF85514F6775DDE6CC6230B467659`.
+3. The `PLX4` sectors hold **61 encrypted records**. Each record is XORed with a SHAKE256 keystream derived from the *previous record's answers*. The first key is the dispatch string.
+4. Each record has two puzzles. Their canonical answers, joined with `\n`, unlock the next record.
+5. Record 61 decrypts to the 61-byte flag.
+
+---
+
+## Stage 1 — Understanding the image
+
+The first sector is a plaintext header starting with `PALM2`. It documents:
+
+- 512-byte sectors, each ending in a **big-endian CRC32**
+- the layouts of `CLK2`, `HIX2`, `PLF2` and `PLX4` sectors
+- a `D` / `N` fragment notation and a note that payloads are zlib streams
+
+Scanning all 4,599 sectors and checking each CRC gave:
+
+| Sector type | Valid | Failed CRC (decoys) |
+|---|---|---|
+| `CLK2` (clock) | 30 | – |
+| `HIX2` (chain headers) | 120 | – |
+| `PLF2` (payload fragments) | 240 | 48 |
+| `PLX4` (encrypted records) | 2,732 | 226 |
+| Untagged / filler | 1,202 | – |
+
+Decoys that fail CRC are discarded. Note: the `PLX4` CRC only works over the **declared record length at bytes 10–11**, not the full 512 bytes.
+
+## Stage 2 — Clock correction and the HIX chain
+
+`PLF2` fragments are stamped with raw clock values from two modes. The `CLK2` sectors give the mode offsets, which are each the most common value per mode: **7,876** (mode 0) and **3,379** (mode 1).
+
+For each `HIX2` header:
+
+1. Take every mode-0 and mode-1 fragment whose corrected time is within **±3 ticks** of the header tick.
+2. XOR the concatenated fragment pair with the header's `prev` digest to get the payload.
+3. Accept the pair only when `SHA-256(seq_u16be || tick_u32be || id || prev || payload)` equals the header digest.
+
+All 120 digests verify. They form **24 linked records (seq 0–23)** running from genesis to the trusted terminal digest. The payloads hold three ordered `D` fragments. Joining and inflating them gives:
+
+```
+DISPATCH-DA1A39E06F54B507FA8DF85514F6775DDE6CC6230B467659
+```
+
+This is **not** the flag. It is the key to the first encrypted record.
+
+## Stage 3 — The encrypted PLX4 record chain
+
+Grouping valid `PLX4` sectors by record and chunk index gives **61 complete records**. Each one is decrypted like this:
+
+```
+key_stream = SHAKE256( b"PI" || seq_u32be || previous_answer_text ).digest(len(ct))
+plaintext  = zlib.decompress( ct XOR key_stream )
+```
+
+- For record 1, `previous_answer_text` is the full `DISPATCH-…` string.
+- For record *n*>1, it is the two canonical answers of record *n−1* joined by LF (`\n`).
+
+I tested other key prefixes (`AM`, a little-endian sequence number, and others). Only `PI` with a big-endian u32 produced valid zlib.
+
+### Record format (`PLR4`)
+
+The decrypted data is binary, not text:
+
+```
+"PLR4" | u32 json_len | u32 n_artifacts | JSON spec | artifacts...
+artifact = u16 name_len | name | u32 data_len | data
+```
+
+The artifact with an empty name holds the **second puzzle** (u16 record number, then JSON, then artifacts). So each record carries two puzzles, and each puzzle has a JSON spec (story, rules, canonical answer format) plus data files (`.json`, `.bin`, BMP/PPM images).
+
+Because every key depends on the exact answer text, a wrong answer just produces garbage instead of valid zlib. Decryption itself proves each answer is right, and many puzzles also include a SHA-256 or CRC32 of the expected answer.
+
+## Stage 4 — Solving the 120 puzzles
+
+The puzzles come from a pool of about 60 types, and later records reuse earlier ones with new data. I wrote one solver per type and then automated the chain (records 41–60 ran mostly unattended).
+
+### Puzzle types and solving approach
+
+| Family | Puzzles | Technique |
+|---|---|---|
+| **Tracking / geometry** | Trajectory Forge, Anonymous Scans, Perspective Survey, Projection Calc, Relative Datum, Meridian Ash | Brute-force small parameter bounds and check them against every frame. For 3-D scans, try all 48 signed axis permutations and pick the translation by vote (21 matches required). Fit homographies. |
+| **Ciphers / encoders** | Column Cipher, Affine Transport, Lane Permutation, Prism Matrix, Reordered Alphabet, Rotated Bit Bus, Differential Stream, Composite Register | Recover the permutation and affine map from calibration pairs while rejecting the stated number of corrupted vectors (RANSAC-style over GF(p) / Z₂₅₆). Then undo the feedback chaining and check the archive SHA-256. |
+| **Compression / codecs** | Fractional Press, Broken Telegraph, Textile Codec, Serpentine Film, Calibration Film | Exact rational arithmetic decoding with `Fraction` (no float loss). Rebuild Huffman code lengths. Decode RLE → MTF → inverse BWT per block, then chain the blocks by ordinal, parent CRC and terminal CRC. |
+| **Error correction / erasures** | Stripe Morgue, Erased Stripes, Unwritten Parities, Sheared Codebook, Scarred Inscription, Numbered Shares | XOR/parity stripe rebuild. Hamming decoding with the column permutation found. Lagrange interpolation for Shamir-style shares. Rebuild originals from 9 noisy copies (one substitution plus one indel each) using CRC32 and edit distance ≤ 2. |
+| **Number theory** | Mixed Radix, Residue Mirror, Congruence Matrix, Residue Chronicle, Circular Multiplication, Adjacent Powers | CRT over the trusted channels. Find the 5 false captures by testing combinations against the SHA-256 and the `< 2^150` bound. Solve modular linear systems. |
+| **Robust calibration** | Drift Register, Drifted Public Clocks, Phase Mesh, Ghost Instrument, Interaction Ghost | Search over the gain/period grid and take the bias by mode with exactly the stated fault count. Phase Mesh: infer each node by voting over triangle paths, refine, then mark the altered edges (260 of them). |
+| **Optimisation (CP-SAT / DP)** | Coupled Placement, Red Dispatch: Shared Rig, Factory Interlock (job-shop), Interference Spectrum (min-cost colouring), Threefold Budget, Sealed Cargo, Balanced Severance, Single-Pass Itinerary, Violet Transit, Blackout Timetable | OR-Tools CP-SAT for assignment and scheduling, with the optimum found first and then lexicographic tie-breaks fixed crew by crew. Resource-constrained route DP with gate timetables, a voucher and colour-change fees. |
+| **Combinatorics / exact cover** | Polyform Foundry, Mosaic of Salt, Ivory Mosaic (nonogram), Subset Transcript, Twofold Inventory, Matching Vault, Mutual Preference, seating | Exact cover with anchor constraints in CP-SAT, nonogram uniqueness checks, meet-in-the-middle subset sums, stable matching. |
+| **Sequences / bio** | Circular Bloom (incl. Repeated Islands), Sequence Alignment, Overlapping Export | De Bruijn assembly with multiplicities taken from read depth (nominal 6), handling reverse complements. Paired reads (distance 55) break the ties between repeats. Banded alignment DP. |
+| **Languages / automata** | Sable Grammar, Unglossed Register, Weighted Syntax (CYK), Latent Channel (Viterbi), State Bus, State Echo (Mealy), Nonlinear Parity (ANF) | Infer the morphology from aligned glosses, run weighted CYK, decode HMMs with Viterbi, rebuild Mealy machines from probes, interpolate ANF over GF(2). |
+| **Forensic records** | Copper Ledger, Last Logbook, Archive of Echoes, Glass Orchard, Transposed Bitplanes, Hidden Dendrite, Causal Order, Signed Road Register, Field of Mirrors, Network Projection | Correct clock offsets, deduplicate, match payments to credits in order within each key group, round half-up, replay balances, and report the 11 false closings. Topological sorts limited by moment sums plus CRC. Signed offset graphs with the 6 false constraints removed. |
+
+### Pitfalls worth noting
+
+- **Record 20 → 21:** the "corrupted range set" had to include the 15 false-beacon stations *and* the 3 altered-range records.
+- **Record 28:** the preliminary fiducial-fit tolerance was too strict. Loosening it to `4·tol` before refining fixed it.
+- **Record 31 (Textile Codec):** the archive SHA-256 covers only the concatenated message bodies, without the `NN|` ordinal prefixes.
+- **Record 36 (Anonymous Scans):** the sign field uses `1` for positive and `-1` for negative, as written.
+- **Sable Grammar** answers are the 32 glosses joined with `|` into one line.
+- Answer formats are strict: separators, sort orders and "no spaces" rules all change the key.
+
+## Stage 5 — The flag
+
+Record 60's answers decrypt record 61. Unlike the earlier records, it is not a `PLR4` puzzle. It is a 61-byte plaintext:
+
+```
+BYPASS_CTF{palimpsest_index_3728eedc6adafdd0ff6359cb547e105e}
+```
+
+## Tools
+
+Python 3 (`hashlib` SHAKE256/SHA-256, `zlib`, `fractions`, `struct`), SymPy (CRT), and Google OR-Tools CP-SAT (assignment, scheduling, exact cover).
+
+
+# BYPASS CTF 2026–27 Qualifiers — Writeup
+
+**Solved flags:** 1
+
+| Challenge | Points | Author | Flag |
+| --- | --- | --- | --- |
+| Silver Lake Supply Run | 150 | jasuskixd | `BYPASS_CTF{0n3_m0r3_m1l3_83f0r3_d4wn}` |
+
+---
+
+## Silver Lake Supply Run (150)
+
+> A supply convoy attempting to reach Silver Lake vanished during a brutal winter storm. Its surviving route register documents hazardous crossings, limited supplies, delayed departures and a series of difficult logistical decisions… the register may reveal where they intended to go.
+
+**Given:** `Silver_Lake_Supply_Run.txt` (about 204 KB, a single JSON document)
+
+### 1. Recon
+
+The file is one JSON object with five top-level keys:
+
+| Key | Contents |
+| --- | --- |
+| `title` | "Silver Lake Supply Run" |
+| `register` | The encryption scheme for the docket chain |
+| `first_docket` | Puzzle W01, in plaintext |
+| `remaining_dockets` | 43 encrypted pages (numbers 2–44): `nonce`, `ciphertext` and a SHA-256 `digest` of the plaintext |
+| `sealed_archive` | A base64 blob plus a descriptor (nonce, stream type, zlib, expected SHA-256, byte length, filename) |
+
+The `register` block spells out the cipher:
+
+- **key** = `SHA256(canonical JSON of the previous puzzle's answer)`, using compact separators `(',',':')`, `ensure_ascii=True` and no trailing newline
+- **keystream block i** = `BLAKE2s(nonce || uint32_be(i), key=key, digest_size=32)`, with i starting at 0
+- **plaintext** = `ciphertext XOR keystream`, truncated to the ciphertext length
+- **check:** `SHA256(plaintext) == digest`
+
+This is a **proof-of-work puzzle chain**. You can't skip ahead or brute-force it, because each page's key is the hash of the exact answer to the page before it. The digest tells you immediately whether an answer was right.
+
+### 2. Decryptor
+
+```python
+import json, hashlib
+
+def key_from(answer):
+    canon = json.dumps(answer, separators=(',', ':'), ensure_ascii=True)
+    return hashlib.sha256(canon.encode()).digest()
+
+def decrypt_page(answer, page):
+    key   = key_from(answer)
+    nonce = bytes.fromhex(page['nonce'])
+    ct    = bytes.fromhex(page['ciphertext'])
+    ks = b''.join(
+        hashlib.blake2s(nonce + i.to_bytes(4, 'big'), key=key, digest_size=32).digest()
+        for i in range(len(ct) // 32 + 1))
+    pt = bytes(c ^ k for c, k in zip(ct, ks))
+    assert hashlib.sha256(pt).hexdigest() == page['digest'], "wrong answer"
+    return pt
+```
+
+### 3. Worked example: Docket W01, "Two couriers"
+
+> Two distinguishable couriers start at (0,0) and finish at the lower-right, moving right or down in lockstep. Null cells are blocked. They may coincide only at the endpoints. Collect each cell reward once. Return `[maximum total reward, number of optimal ordered path pairs mod 1e9+7]`.
+
+This is the classic "Cherry Pickup" DP with two changes: the couriers may not share a cell except at the endpoints, and you also count the optimal pairs. Both couriers are always on the same anti-diagonal `t = r + c`, so the state is `(t, r1, r2)`. Each state keeps the pair (best value, number of ways). When two transitions reach the same best value, add their counts.
+
+```python
+def two_couriers(g, M=10**9+7):
+    n = len(g)
+    dp = {(0, 0): (g[0][0], 1)}
+    for t in range(1, 2*n - 1):
+        nd, last = {}, (t == 2*n - 2)
+        for (r1, r2), (v, c) in dp.items():
+            for a in (0, 1):
+                for b in (0, 1):
+                    n1, n2 = r1 + a, r2 + b
+                    c1, c2 = t - n1, t - n2
+                    if not (0 <= n1 < n and 0 <= n2 < n and 0 <= c1 < n and 0 <= c2 < n): continue
+                    if g[n1][c1] is None or g[n2][c2] is None: continue
+                    if n1 == n2 and not last: continue          # no sharing mid-route
+                    val = v + (g[n1][c1] if n1 == n2 else g[n1][c1] + g[n2][c2])
+                    k = (n1, n2)
+                    if k not in nd or nd[k][0] < val: nd[k] = (val, c % M)
+                    elif nd[k][0] == val:            nd[k] = (val, (nd[k][1] + c) % M)
+        dp = nd
+    return list(dp[(n-1, n-1)])
+```
+
+**Answer:** `[537, 4]`. This decrypts page 2 and its SHA-256 matches. Page 2 is docket **W02, "Rooted stores"**, a tree-knapsack problem: pick a connected subset containing the root, within a budget, that maximises value, then minimise cost at that value.
+
+### 4. Walking the register (pages 2–44)
+
+I repeated the same loop for every page: **decrypt → read the JSON puzzle → solve it → hash the answer → decrypt the next page**. Each page states its required output format exactly (for example `[max, count mod p]`), and the answer must match that format byte for byte, because the key is the hash of the canonical JSON.
+
+The puzzles were all algorithmic or combinatorial. They included:
+
+- **Grid and path DP:** multi-agent paths and an interval-timed labyrinth (BFS over `(cell, time mod period)`)
+- **Tree and knapsack DP:** rooted subsets under a budget, and subset-sum
+- **Matching and assignment:** stable matching, and placing instruments on sites (coupled placement / assignment)
+- **Sequence alignment:** minimum-cost edit / alignment with custom weights
+- **Constraint grids:** cage (KenKen-style) puzzles, nonograms, and fitting polyomino shapes into a grid (backtracking / exact cover)
+- **Inference:** reconstructing a made-up grammar, a hidden calculator's operators, a hidden network from observations, an 8-bit permutation, and a byte-code machine's opcodes (machine-state recovery)
+- **Scheduling:** crew rosters, and a timed transit route with gates and a one-use voucher (Dijkstra over an augmented state)
+- **Number theory:** modular arithmetic / CRT-style problems
+
+Page 44 is not a puzzle. Its plaintext is the **ASCII archive token**.
+
+### 5. Unsealing the archive
+
+The `sealed_archive.descriptor` says:
+
+- key = `SHA256(token)`
+- stream = `HMAC-SHA256(key, nonce || uint32_be(counter))`, concatenated and truncated
+- operation = XOR, then **zlib inflate**
+- expected `sha256 = 5c634448…5d733d56`, `bytes = 129686`, filename `Silver Lake Supply Run.txt`
+
+```python
+import base64, hmac, zlib
+def unseal(token, sa):
+    d   = sa['descriptor']
+    key = hashlib.sha256(token.encode()).digest()
+    nonce = bytes.fromhex(d['nonce'])
+    ct  = base64.b64decode(sa['data'])
+    ks  = b''.join(hmac.new(key, nonce + i.to_bytes(4, 'big'), 'sha256').digest()
+                   for i in range(len(ct) // 32 + 1))
+    out = zlib.decompress(bytes(c ^ k for c, k in zip(ct, ks)))
+    assert hashlib.sha256(out).hexdigest() == d['sha256'] and len(out) == d['bytes']
+    return out
+```
+
+The inflated archive matched the published SHA-256 and byte length exactly.
+
+### 6. The archive's second chain (19 records)
+
+The archive holds a second chain of **19 records**:
+
+1. The first record is opened by solving a **dispatch-route** puzzle.
+2. Each later record holds **two puzzles**. Their two answers **together** form the key for the next record.
+3. I only accepted an answer if the next record decrypted, decompressed and parsed as valid JSON. Several records also carried their own **SHA-256 or CRC32** checksums, and every one matched.
+
+Record 18's two answers decrypt record 19, which is just the flag.
+
+### 7. Flag
+
+```
+BYPASS_CTF{0n3_m0r3_m1l3_83f0r3_d4wn}
+```
+
+In leetspeak this reads "one more mile before dawn", which fits the convoy story.
+
+### Takeaways
+
+- Read the scheme block carefully. Canonical JSON (separators, `ensure_ascii`, no newline) decides whether your key is right.
+- The digest is a free oracle for correctness. Use it to check each answer, and never guess.
+- Most of the work is ordinary algorithm work (DP, search, backtracking, inference). The crypto layer only enforces the order.
+
+---
+
+## Other challenges attempted (not solved)
+
+| Challenge | Points | Status |
+| --- | --- | --- |
+| Triple Threat | 100 | Not attempted. The game site has a `human-play-only` policy that forbids automated solving. |
+| The Hidden Dungeon | 200 | Not attempted. It needs probing a live external server. |
+| Left Behind (OSINT) | 250 | Unsolved. The state is Maharashtra (the organisers are AIT Pune) and Dighi Hills is a likely location, but the road board needed for the last-letter clue could not be found without Street View or reverse image search. |
+| Free Bonussssss | 100 | Unsolved. The 2026–27 flag is on login-only social channels. The only public flag found came from the 2025 edition. |
+
+*Note: the exact answers for each page were not kept after the solve. The method above and the W01 example, re-checked against the original file, show how the chain works.*
+
+
+
+
+# BYPASS CTF Writeups
+
+| Challenge | Points | Author | Status | Flag |
+|---|---|---|---|---|
+| Greyhaven: The Last Evacuation | 150 | 4N5H-007 | Solved | `BYPASS_CTF{RUN-19B7067568_ACK-59B72360AA_AK-6D62D1450D_CL-0B39B69950}` |
+| Jackson Gatekeeper | 100 | jasuskixd | Not solved (stage 5 of 21) | none yet |
+
+---
+
+## Greyhaven: The Last Evacuation (150)
+
+> The quarantine zone of Greyhaven fell silent on September 17, 2034. [...] Thirteen collections of digital evidence remain scattered across abandoned systems. Reconstruct the events, distinguish authentic records from misleading artifacts, and uncover what really survived the evacuation.
+>
+> Flag format: `BYPASS_CTF{part1_part2_part3_part4}`
+
+### TL;DR
+
+The README asks four questions. Their answers are the workstation **run ID**, the relay **ACK ID**, the recovered **archive key**, and the **closure ID** for the one evacuation dispatch whose evidence holds up across all 13 collections.
+
+```
+BYPASS_CTF{RUN-19B7067568_ACK-59B72360AA_AK-6D62D1450D_CL-0B39B69950}
+```
+
+### Approach
+
+The archive `Greyhaven_The_Last_Evacuation.zip` holds a README and 13 numbered evidence collections: dispatch, badge, workstation, mail, browser, scanner, relay, recorder, archive journal, fragments, backup catalogue, sealed registers and closure review. The challenge is built around decoys. Several candidate records look valid on their own, so each candidate has to be followed through every collection. A candidate is rejected at the first step where it fails.
+
+#### 1. Narrow down the candidates (collections 01–02)
+
+The dispatch log filtered to west-gate evacuation dispatches with seals ending in `7C2F`, issued in the **19:28:55–19:29:20** window, leaves three candidates:
+
+- `DS-224E33C1DD`
+- `DS-A6FFD1072B`
+- `DS-9B021E7D45`
+
+The badge records support all three. For the real one, badge `BD-0E3521` is active, GRANTED and VERIFIED at 19:29:19 in session `SS-F30D92BCCF`. The real dispatch is ISSUED with seal `QZ-C835B-7C2F`.
+
+#### 2. Workstation run (collection 03), answer 1
+
+Workstation **W-1642** has a clock offset of **−42 s**. After correcting to UTC, **`RUN-19B7067568`** commits at **19:29:49 UTC**, 30 seconds after the badge login. Runs that only line up if you skip the offset correction are traps.
+
+#### 3. Mail, browser, scanner (collections 04–06)
+
+These form one chain:
+
+- ACCEPTED mail `MID-C987D7F5AE`
+- leads to the COMPLETE download `DL-2830B5793CD705BD`
+- which leads to the FINAL scan `CAP-F69D7BBA0C` on scanner `SCAN-FD31`
+
+The scanner PNG metadata confirms the capture. Rejected or partial mail, downloads and scans are distractors.
+
+#### 4. Relay capture (collection 07), answer 2
+
+The relay traffic contains two acknowledgements:
+
+- `ACK-27E8293256` is actually a **NACK**, so it is a decoy.
+- **`ACK-59B72360AA`** from `192.0.2.30` is the real positive acknowledgement.
+
+#### 5. Recorder (collection 08)
+
+Recording `REC-498A4C4B2F` is committed locally. This step confirms the timeline and rules out none of the candidates.
+
+#### 6. Archive journal (collection 09): first elimination
+
+The real chain has transaction `TX-144084BA9D` **COMMITTED** (bundle `BND-FD06446135`, revision 10).
+
+**`DS-A6FFD1072B` is eliminated here.** Its journal entries are only `STAGED` or `ROLLED_BACK` and never committed.
+
+#### 7. Fragments (collection 10), answer 3
+
+The archive key is split into fragments, some of them fake. Only one combination of fragments matches the committed **SHA-256** in the journal. That combination gives:
+
+**`AK-6D62D1450D`**
+
+#### 8. Backup catalogue and sealed registers (collections 11–12)
+
+The catalogue lists several snapshots. The right one is the **latest VERIFIED snapshot before the 20:00 blackout**: `M-CC6B1CD9.json`. Its hash matches, and the sealed register inside carries seal `QZ-C835B-7C2F`, the same seal as the dispatch. This ties the chain together.
+
+#### 9. Closure review (collection 13), answer 4: final elimination
+
+A closure counts only when the **medical and gate reviewers both ACCEPT the same hash**.
+
+- **`CL-0B39B69950`** meets that rule for `DS-224E33C1DD`.
+- **`DS-9B021E7D45` is eliminated here.** It is the strongest decoy: it is the earliest matching dispatch and passes steps 1–12. But every gate review for it was **WITHDRAWN**, so it has no closure ID with both acceptances.
+
+### Elimination summary
+
+| Step | DS-224E33C1DD (the answer) | What breaks the other two |
+|---|---|---|
+| 01–02 Dispatch and badge | ISSUED, seal QZ-C835B-7C2F, badge BD-0E3521 VERIFIED at 19:29:19 | All three pass |
+| 03 Workstation (W-1642, −42 s) | **RUN-19B7067568** at 19:29:49 UTC | All three pass |
+| 04–06 Mail, browser, scanner | MID-C987D7F5AE → DL-2830B5793CD705BD → CAP-F69D7BBA0C | All three pass |
+| 07 Relay | **ACK-59B72360AA** (ACK-27E8293256 is a NACK) | All three pass |
+| 08 Recorder | REC-498A4C4B2F committed | All three pass |
+| 09 Archive journal | TX-144084BA9D COMMITTED | DS-A6FFD1072B: only STAGED or ROLLED_BACK |
+| 10 Fragments | Hash-verified combination gives **AK-6D62D1450D** | — |
+| 11–12 Catalogue and ZIP | M-CC6B1CD9.json, latest VERIFIED before 20:00, seal matches | — |
+| 13 Closure | **CL-0B39B69950**, both reviews ACCEPTED | DS-9B021E7D45: gate reviews WITHDRAWN |
+
+### Key lessons
+
+- Correct workstation clock offsets before you compare timestamps across systems.
+- Read status fields (NACK, STAGED, ROLLED_BACK, WITHDRAWN) rather than trusting that an ID exists.
+- When fragments can be combined in several ways, check each combination against the committed hash.
+- "Latest" means latest **verified** snapshot **before** the cutoff event.
+
+---
+
+## Jackson Gatekeeper (100): not solved yet
+
+There is no flag for this challenge yet. Progress so far:
+
+- `Jackson_Gatekeeper.bin` (`JGATE4` header) contains an embedded JSON spec for a VM with 3-byte instructions and five modules, each with its own opcode permutation. It also holds a **21-page encrypted notebook**.
+- Each page's key is `SHA256(previous_answer || salt)` (an HMAC-SHA256 keystream, then zlib). So every page's answer has to be exact before the next page can be read, and the flag is in the plaintext of the last page.
+- I recovered the native VM opcode maps and pages **1–4**. The page 4 answer was checked by successfully decrypting page 5:
+  1. A reversible 20-register VM: opcode map, bus permutation and initial registers.
+  2. An 11-state Mealy encoder: the full transition table, rebuilt with Z3 and checked to be unique.
+  3. A masked, packed instruction set: field order `0,1,2`, masks `148,152,39`, opcode semantics, and the program run in reverse.
+  4. A 6×6 detector grid: solved with CP-SAT; the damaged projections are `H11,H16,H21,H29,H46,H48,H55`.
+- Page 5 (rebuilding a graph from noisy adjacency-sum probes) is where the work stopped. Pages 5–21 are still left.
+
+
+
+
+
+
+
+# Butter+Flyyy — Writeup
+
+**Category:** Steganography / Forensics · **Points:** 150 · **Author:** Jack Sparrow
+**Flag:** `BYPASS_CTF{YOu_GOt_FlaG}`
+
+## Challenge
+
+> The cities went quiet long ago, but the birds never left.
+>
+> Some say that wire once carried five voices, and each voice owned a single word. None of them ever spoke alone, and a thing said in the wrong order is only noise. Let them speak the way a man speaks when he vouches for himself, and the sky behind them will remember where each one stood.
+>
+> But what sat on that wire was never only what the eye can see.
+
+Attachment: `butterflyy.zip`
+
+## 1. Look at the files
+
+The archive has one folder, `handout/`, with five PNGs:
+
+| File | Size (W × H) | Mode |
+| --- | --- | --- |
+| `i.png` | 281 × 756 | RGB |
+| `am.png` | 246 × 756 | RGB |
+| `a.png` | 281 × 756 | RGB |
+| `good.png` | 234 × 756 | RGB |
+| `boy.png` | 302 × 756 | RGB |
+
+Each image shows a bird on a wire. All five are the same height and have different widths, so they look like vertical strips cut from one wider picture.
+
+## 2. Read the riddle
+
+| Line in the story | Meaning |
+| --- | --- |
+| "five voices, and each voice owned a single word" | Five images, each named after one word |
+| "None of them ever spoke alone" | Analyse them together, not one by one |
+| "a thing said in the wrong order is only noise" | The order matters; the wrong order gives garbage |
+| "the way a man speaks when he vouches for himself" | The words form **"I am a good boy"** |
+| "the sky behind them will remember where each one stood" | The background lines up when the strips are in the right order |
+| "never only what the eye can see" | There is hidden data in the pixels: LSB steganography |
+
+So the order is `i → am → a → good → boy`, joined left to right.
+
+## 3. Check the order with the seams
+
+When two strips really were next to each other, the last pixel column of the left strip should almost match the first column of the right strip. The mean absolute difference at each seam is small, so the sky lines up:
+
+| Seam | Mean pixel difference |
+| --- | --- |
+| i → am | 3.40 |
+| am → a | 2.42 |
+| a → good | 2.92 |
+| good → boy | 2.76 |
+
+Joined, the picture is **1344 × 756**: one continuous scene with five birds on one wire.
+
+## 4. Extract the hidden bits
+
+Checking each image on its own finds nothing useful: its LSB stream is just noise. That matches "none of them ever spoke alone."
+
+On the joined image, read the **least significant bit of R, G and B** for every pixel. Go row by row (top to bottom, left to right, channel order R→G→B), pack every 8 bits into a byte (MSB first), and search the output for the flag format:
+
+```
+...\xff\x80$\x8d'$r[d\x91T\x8a BYPASS_CTF{YOu_GOt_FlaG} \x00\xe968...
+```
+
+The flag starts at byte offset **151302** of the LSB stream. That is bit 1,210,416, so pixel 403,472, which is **row 300, column 272** of the joined image.
+
+The flag takes 192 bits, which is 64 pixels, so it covers **columns 272–335**. `i.png` is only 281 pixels wide, so the payload **crosses the seam between `i.png` and `am.png`**. That is why no single image shows the flag, and why you must join them before extracting.
+
+## 5. Solve script
+
+```python
+from PIL import Image
+import numpy as np, re
+
+order = ["i", "am", "a", "good", "boy"]          # "I am a good boy"
+strips = [np.array(Image.open(f"handout/{w}.png").convert("RGB")) for w in order]
+img = np.concatenate(strips, axis=1)              # 1344 x 756
+
+bits = (img & 1).reshape(-1)                      # row-major, R,G,B per pixel
+data = np.packbits(bits).tobytes()                # MSB-first bytes
+
+print(re.search(rb"BYPASS_CTF\{[^}]*\}", data).group().decode())
+# BYPASS_CTF{YOu_GOt_FlaG}
+```
+
+## 6. Is the flag real or a decoy?
+
+I tried all 120 orders of the five images:
+
+- The stream holds **only one** flag-shaped string: `BYPASS_CTF{YOu_GOt_FlaG}`. There is no second, fake flag.
+- The full flag also appears in other orders that keep the `i | am` seam (and `a` is the same width as `i`, which helps). Many other orders give only a broken piece such as `SS_CTF{...}`.
+- Only `i, am, a, good, boy` also gives smooth seams everywhere, so it is the intended order.
+
+## Takeaways
+
+- File names can be clues. Here, five one-word names made a sentence.
+- Images with the same height and different widths often fit side by side. Compare the edge columns to check the order.
+- If LSB extraction on each file gives noise, try it on the combined image. The payload can cross file boundaries.
+
+**Flag:** `BYPASS_CTF{YOu_GOt_FlaG}`
+
+
+# BYPASS CTF Writeups
+
+| Challenge | Points | Author | Status | Flag |
+|---|---|---|---|---|
+| Greyhaven: The Last Evacuation | 150 | 4N5H-007 | Solved | `BYPASS_CTF{RUN-19B7067568_ACK-59B72360AA_AK-6D62D1450D_CL-0B39B69950}` |
+| Jackson Gatekeeper | 100 | jasuskixd | Not solved (stage 5 of 21) | none yet |
+
+---
+
+## Greyhaven: The Last Evacuation (150)
+
+> The quarantine zone of Greyhaven fell silent on September 17, 2034. [...] Thirteen collections of digital evidence remain scattered across abandoned systems. Reconstruct the events, distinguish authentic records from misleading artifacts, and uncover what really survived the evacuation.
+>
+> Flag format: `BYPASS_CTF{part1_part2_part3_part4}`
+
+### TL;DR
+
+The README asks four questions. Their answers are the workstation **run ID**, the relay **ACK ID**, the recovered **archive key**, and the **closure ID** for the one evacuation dispatch whose evidence holds up across all 13 collections.
+
+```
+BYPASS_CTF{RUN-19B7067568_ACK-59B72360AA_AK-6D62D1450D_CL-0B39B69950}
+```
+
+### Approach
+
+The archive `Greyhaven_The_Last_Evacuation.zip` holds a README and 13 numbered evidence collections: dispatch, badge, workstation, mail, browser, scanner, relay, recorder, archive journal, fragments, backup catalogue, sealed registers and closure review. The challenge is built around decoys. Several candidate records look valid on their own, so each candidate has to be followed through every collection. A candidate is rejected at the first step where it fails.
+
+#### 1. Narrow down the candidates (collections 01–02)
+
+The dispatch log filtered to west-gate evacuation dispatches with seals ending in `7C2F`, issued in the **19:28:55–19:29:20** window, leaves three candidates:
+
+- `DS-224E33C1DD`
+- `DS-A6FFD1072B`
+- `DS-9B021E7D45`
+
+The badge records support all three. For the real one, badge `BD-0E3521` is active, GRANTED and VERIFIED at 19:29:19 in session `SS-F30D92BCCF`. The real dispatch is ISSUED with seal `QZ-C835B-7C2F`.
+
+#### 2. Workstation run (collection 03), answer 1
+
+Workstation **W-1642** has a clock offset of **−42 s**. After correcting to UTC, **`RUN-19B7067568`** commits at **19:29:49 UTC**, 30 seconds after the badge login. Runs that only line up if you skip the offset correction are traps.
+
+#### 3. Mail, browser, scanner (collections 04–06)
+
+These form one chain:
+
+- ACCEPTED mail `MID-C987D7F5AE`
+- leads to the COMPLETE download `DL-2830B5793CD705BD`
+- which leads to the FINAL scan `CAP-F69D7BBA0C` on scanner `SCAN-FD31`
+
+The scanner PNG metadata confirms the capture. Rejected or partial mail, downloads and scans are distractors.
+
+#### 4. Relay capture (collection 07), answer 2
+
+The relay traffic contains two acknowledgements:
+
+- `ACK-27E8293256` is actually a **NACK**, so it is a decoy.
+- **`ACK-59B72360AA`** from `192.0.2.30` is the real positive acknowledgement.
+
+#### 5. Recorder (collection 08)
+
+Recording `REC-498A4C4B2F` is committed locally. This step confirms the timeline and rules out none of the candidates.
+
+#### 6. Archive journal (collection 09): first elimination
+
+The real chain has transaction `TX-144084BA9D` **COMMITTED** (bundle `BND-FD06446135`, revision 10).
+
+**`DS-A6FFD1072B` is eliminated here.** Its journal entries are only `STAGED` or `ROLLED_BACK` and never committed.
+
+#### 7. Fragments (collection 10), answer 3
+
+The archive key is split into fragments, some of them fake. Only one combination of fragments matches the committed **SHA-256** in the journal. That combination gives:
+
+**`AK-6D62D1450D`**
+
+#### 8. Backup catalogue and sealed registers (collections 11–12)
+
+The catalogue lists several snapshots. The right one is the **latest VERIFIED snapshot before the 20:00 blackout**: `M-CC6B1CD9.json`. Its hash matches, and the sealed register inside carries seal `QZ-C835B-7C2F`, the same seal as the dispatch. This ties the chain together.
+
+#### 9. Closure review (collection 13), answer 4: final elimination
+
+A closure counts only when the **medical and gate reviewers both ACCEPT the same hash**.
+
+- **`CL-0B39B69950`** meets that rule for `DS-224E33C1DD`.
+- **`DS-9B021E7D45` is eliminated here.** It is the strongest decoy: it is the earliest matching dispatch and passes steps 1–12. But every gate review for it was **WITHDRAWN**, so it has no closure ID with both acceptances.
+
+### Elimination summary
+
+| Step | DS-224E33C1DD (the answer) | What breaks the other two |
+|---|---|---|
+| 01–02 Dispatch and badge | ISSUED, seal QZ-C835B-7C2F, badge BD-0E3521 VERIFIED at 19:29:19 | All three pass |
+| 03 Workstation (W-1642, −42 s) | **RUN-19B7067568** at 19:29:49 UTC | All three pass |
+| 04–06 Mail, browser, scanner | MID-C987D7F5AE → DL-2830B5793CD705BD → CAP-F69D7BBA0C | All three pass |
+| 07 Relay | **ACK-59B72360AA** (ACK-27E8293256 is a NACK) | All three pass |
+| 08 Recorder | REC-498A4C4B2F committed | All three pass |
+| 09 Archive journal | TX-144084BA9D COMMITTED | DS-A6FFD1072B: only STAGED or ROLLED_BACK |
+| 10 Fragments | Hash-verified combination gives **AK-6D62D1450D** | — |
+| 11–12 Catalogue and ZIP | M-CC6B1CD9.json, latest VERIFIED before 20:00, seal matches | — |
+| 13 Closure | **CL-0B39B69950**, both reviews ACCEPTED | DS-9B021E7D45: gate reviews WITHDRAWN |
+
+### Key lessons
+
+- Correct workstation clock offsets before you compare timestamps across systems.
+- Read status fields (NACK, STAGED, ROLLED_BACK, WITHDRAWN) rather than trusting that an ID exists.
+- When fragments can be combined in several ways, check each combination against the committed hash.
+- "Latest" means latest **verified** snapshot **before** the cutoff event.
+
+---
+
+## Jackson Gatekeeper (100): not solved yet
+
+There is no flag for this challenge yet. Progress so far:
+
+- `Jackson_Gatekeeper.bin` (`JGATE4` header) contains an embedded JSON spec for a VM with 3-byte instructions and five modules, each with its own opcode permutation. It also holds a **21-page encrypted notebook**.
+- Each page's key is `SHA256(previous_answer || salt)` (an HMAC-SHA256 keystream, then zlib). So every page's answer has to be exact before the next page can be read, and the flag is in the plaintext of the last page.
+- I recovered the native VM opcode maps and pages **1–4**. The page 4 answer was checked by successfully decrypting page 5:
+  1. A reversible 20-register VM: opcode map, bus permutation and initial registers.
+  2. An 11-state Mealy encoder: the full transition table, rebuilt with Z3 and checked to be unique.
+  3. A masked, packed instruction set: field order `0,1,2`, masks `148,152,39`, opcode semantics, and the program run in reverse.
+  4. A 6×6 detector grid: solved with CP-SAT; the damaged projections are `H11,H16,H21,H29,H46,H48,H55`.
+- Page 5 (rebuilding a graph from noisy adjacency-sum probes) is where the work stopped. Pages 5–21 are still left.
+
+
+# BYPASS CTF Writeup: Winter Protocol (200 pts)
+
+**Author:** jasuskixd
+**Category:** Misc / Programming (chained puzzle archive)
+**Flag:** `BYPASS_CTF{winter_protocol_ab5a310c75cfd31b3c68c296e79018fb}`
+
+> "An isolated settlement prepared a last evacuation plan before a brutal winter. Only a fragmented computational register survived."
+
+---
+
+## 1. First look
+
+`Winter_Protocol.txt` is a text archive of **56 lines**:
+
+- **Line 0** is a plaintext header holding the first puzzle record and the starting key, `DISPATCH-F9079D285EC075D731C6DBD159CC7C484DFD95E70E09F47C`.
+- **Lines 1–55** each have the form `<seed>|<base85 ciphertext>`.
+
+Every line is encrypted with a key built from the **answers to the previous record**. That's why the description calls it a "computational register": you can't skip ahead. You have to solve every record in order.
+
+## 2. The encryption
+
+Each record decrypts like this:
+
+```python
+import base64, hashlib, struct, zlib, json
+
+def dec(line, prev):
+    seed, ct = line.split('|', 1)
+    ct = base64.b85decode(ct)
+    ks = hashlib.shake_256(b'WP' + struct.pack('>I', int(seed)) + prev.encode()).digest(len(ct))
+    return json.loads(zlib.decompress(bytes(a ^ b for a, b in zip(ct, ks))).decode())
+```
+
+- `prev` is the **canonical answers of the previous record, joined with `\n`**. For record 1 it's the `DISPATCH-…` key.
+- The keystream is SHAKE-256 over `"WP" ‖ seed (big-endian uint32) ‖ prev`, XORed with the ciphertext.
+- The plaintext is zlib-compressed JSON.
+
+There's no shortcut here. One wrong character in an answer gives the wrong keystream, so `zlib.decompress` fails immediately. That makes the chain **self-verifying**: if the next record decrypts, the answers before it were right.
+
+## 3. Record format
+
+Each decrypted record is a JSON object with a list of `cases`, usually two puzzles. Each case has:
+
+- `title`: the puzzle name
+- `statement`: the rules
+- `canonical`: the exact answer format (separators, ordering, tie-breaks)
+- `observations`: one or more JSON "files" of data
+
+Many cases also include `answer_sha256`, `crc32` or a terminal hash. These let you check an answer locally before using it as the next key.
+
+## 4. Solving approach
+
+I wrote a small driver that:
+
+1. Decrypts record *i* using the saved answers from record *i−1*
+2. Sends each case to a solver registered under its title
+3. Checks the result against any SHA-256 or CRC given
+4. Saves the answers to `ans.json` and moves on to *i+1*
+
+```python
+prev = 'DISPATCH-F9079D285EC075D731C6DBD159CC7C484DFD95E70E09F47C'
+for i in range(1, len(lines)):
+    rec = dec(lines[i], prev)
+    if 'cases' not in rec:          # final record
+        print(rec); break
+    answers = [SOLVERS[c['title']](c) for c in rec['cases']]
+    prev = '\n'.join(answers)
+```
+
+The common theme: **every puzzle hides an exact model inside deliberately corrupted data.** The general method was "enumerate the small set of possible models, then vote or use RANSAC to throw out the planted bad readings."
+
+## 5. Puzzle catalogue
+
+### Records 1–14
+These covered decoding warm-ups (substitution and hex payloads), mosaic and grid reconstruction, and basic modular arithmetic. They were solved with the same driver. I no longer have the per-record notes for this range, so they aren't listed one by one here.
+
+### Records 15–54
+
+| # | Puzzle(s) | Technique |
+|---|---|---|
+| 15 | Sable Grammar / Twofold Inventory | Learned noun and verb morphology from a parallel corpus. Meet-in-the-middle over class counts. |
+| 16 | Bit permutation + causal order | Rebuilt the XOR and bit permutation. Enumerated permutations within groups under precedence rules, filtered by CRC. |
+| 17 | Custom base32 / Reservoir Relay | Recovered the alphabet from calibration pairs and filtered by CRC and SHA. Min-cost flow solved as a MILP. |
+| 18 | Signed Road Register / Phase Mesh | Voting over random spanning trees. Modular majority propagation (exactly 260 bad readings). |
+| 19 | Spectrum Card / Cold Constellation | Tone codebook with time calibration. Similarity-transform matching found 42 real stars and 5 fiducials. |
+| 20 | Ordering + stable matching | **Gotcha:** `before` with value 0 means a strict `pa < pb`, and `gap` means *minimum* separation. Searched all stable matchings for the lowest cost, then the lexicographically smallest one. |
+| 21 | Fragment chain / Sparse Quadratic Instrument | Rebuilt the chain. Fitted the quadratic modulo p while rejecting 18 false probes. |
+| 22 | Homography / Fracture Plane | Exact rational homography with up to 5 outliers. Interval DP for triangulation, with a lexicographic diagonal tie-break. |
+| 23 | Impulse calibration / Balanced severance | RANSAC, then filter inversion. Brute-force subset search. |
+| 24 | Sensor model / ray intersection | **Gotcha:** the real sensor model is the *minority* one. 18 rays meet at (94, −211, 137). |
+| 25 | Circular bloom / Feedback Alphabet | Circular assembly gave a unique sequence. **Gotcha:** one corrupted cell breaks two adjacent recurrence equations, so you must allow two mismatches. |
+| 26 | Timed labyrinth / nonogram | Time-expanded shortest path. Nonogram solved with CP-SAT. |
+| 27 | Stripe parity / projective map | Parity-based recovery. Inverted the projective map. |
+| 28 | Cage grid / lane mapping | CP-SAT cage puzzle. Lane mapping checked against the archive SHA. |
+| 29 | Modular recurrence / serpentine scan | Ran the state recurrence backwards to the initial state. Serpentine scan checked by hash. |
+| 30 | Interaction model / congruences | RANSAC on the interaction model. Solved each prime separately, then combined with CRT. |
+| 31 | Meridian Ash / Blackout Timetable | Voted on signed axis permutation, scale and translation per frame. Brute-forced schedules, then a resource-constrained DAG route search. |
+| 32 | Three-budget knapsack / parity system | CP-SAT with a lexicographic tie-break. GF(2) linear system plus CRC. |
+| 33 | State bus / Stripe Morgue | Decoded from transitions. Polynomial interpolation, excluding 2 bad shards per group. |
+| 34 | Trajectory / Residue Mirror | Bounded integer parameter search. Found roots modulo each prime, then CRT. |
+| 35 | Relative Datum / Polyform Foundry | Voted per frame pair over 48 signed permutations × scale ratios, chained transforms from F0, found 18 bad ties. Beacon (1050, −1179, 187) via linearised trilateration with 17 supporting ranges. Exact-cover tiling in CP-SAT (all rotations and reflections, anchor rule), checked for a unique solution. |
+| 36 | Fractional Press / Root Register | Exact rational arithmetic decoding (Fractions, no floats) of a 96-char message, CRC32 checked. Evaluated the degree-9 polynomial at every point of F₁₀₀₀₀₀₃ with numpy. |
+| 37 | Exponent Ledger / Drift Register | Discrete logs mod 65537 recovered each channel exponent, then inverted the exponent mod p−1. Clock model `gain·t + bias + ⌊t/period⌋` fitted by enumeration and voting, then events inverted by binary search. |
+| 38 | Split Codeword / Hidden Dendrite | RANSAC over 9-point interpolations in F₂₅₇ (5 false residues). Took the most common of each pair's 7 replicates, then single-linkage merge to rebuild the binary ultrametric tree. |
+| 39 | Anonymous Scans / Scarred Inscription | For each of 48 signed permutations, voted over all pairwise translations (21 matches). Enumerated one deletion/insertion plus one substitution, filtered by CRC32 and the edit-distance ≤ 2 rule. |
+| 40 | Trellis Echo / Circular Multiplication | Fitted each output channel's mask and polarity with minimum training error, then Viterbi decoding ending in state 0. Message checked by CRC32, masks 25,19,27, polarity 111. Solved for the circulant kernel over F₂₅₇ and inverted it. |
+| 41 | Drifted Public Clocks / Composite Register | Voted on integer quadratics over triples, then solved the quadratic for each target tick. RANSAC on the affine map over F₂₅₇ (5 bad probes), then inverted it. |
+| 42 | Triangular Function / Serial Operators | For each output bit, GF(2) solve over constant + linear terms + one AND-pair, then inverted bit by bit. Voted on each letter's affine map mod 65537, then ran the program backwards from the terminal value (initial cell 15708). |
+| 43 | Anisotropic Survey / Coupled Placement | Searched axis swap × scales {2..6}² by offset voting (23 landmarks, scale 5, offset (230, 105)). Quadratic assignment in CP-SAT with AddElement distances. Optimum 8085, unique (next best 8108). |
+| 44 | Subset Transcript / Latent Channel | Meet-in-the-middle on (count, weighted sum, sum of cubes). Viterbi with a backward cost table, then a forward lexicographic tie-break (cost 792). |
+| 45 | Overlapping Export / Single-Pass Itinerary | Undid each rotation, placed fragments on the 101-cell ring and checked overlaps agree. Held-Karp bitmask DP with precedence masks (fee 689). |
+| 46 | Red Dispatch / Copper Ledger | Enumerated each crew's ordered task pairs, then CP-SAT with NoOverlap rig intervals (cost 10200, unique). Ledger: deduplicated records, took the most common clock offset per terminal, matched payments to credits in order, round-half-up conversion, found exactly 11 false balances. |
+| 47 | Column Cipher / Last Logbook | Recovered the column permutation by checking each position is a consistent function of the plaintext, then the substitution. Corrected media clocks, joined header + amber + obsidian fragments by digest, then DFS from genesis to the terminal hash over sequences 0–41. |
+| 48–54 | Road register, binary/digit strings, prism CRC, DAG routing, expression trees, datum hash, ledger diffs | Same toolkit: majority voting, CRC/SHA filtering, DAG search, CP-SAT. Each step was confirmed because the next record decrypted. |
+
+## 6. The flag
+
+After record 54, line 55 decrypts and decompresses straight to plain text instead of JSON:
+
+```
+BYPASS_CTF{winter_protocol_ab5a310c75cfd31b3c68c296e79018fb}
+```
+
+## 7. Takeaways
+
+- **The chain checks itself.** A clean zlib decompress of the next record is a perfect oracle. Use it to test different readings of ambiguous rules.
+- **Read the answer format literally.** Most failures came from formatting (ordering, separators, tie-breaks), not from the maths.
+- **Distrust the majority.** Several puzzles plant a *coherent* decoy model, such as a false beacon or a majority sensor model. Count support against the exact number of genuine readings the statement gives.
+- **Use exact arithmetic** (Fractions, modular inverses, CP-SAT) everywhere. Floating point would quietly break the arithmetic-coding and homography steps.
+- **Toolkit:** Python 3, `fractions`, `numpy`, `sympy` (discrete_log), `ortools` CP-SAT.
+
+---
+
+## Not solved: The Brick Tax (150 pts)
+
+No flag was recovered. The uploaded `The_Brick_Tax.png` was really a **lossy WebP** (probably re-compressed during upload). LSB planes, channel differences, frequency analysis, corners and the pegboard/brick texture showed nothing. The hints ("two faulty print passes", "two registration marks", "wall survey") point to a misregistered two-layer overlay that needs the **untouched original file**.
+
+
+
+
+
+
+
+
+
+
+# Marlene’s Ledger – CTF Writeup
+
+**Challenge:** Marlene’s Ledger  
+**Category:** Cryptography / Mathematics / Reverse Engineering  
+**Difficulty:** Intermediate–Advanced  
+**Points:** 100  
+**Author:** jasuskixd  
+**Flag Format:** `BYPASS_CTF{...}`
+
+## 1. Challenge Overview
+
+The challenge provides a JSON file named `Marlenes_Ledger.json`.
+
+At first glance, the file contains:
+- Four mathematical calibration datasets.
+- A cryptographic token-generation instruction.
+- A sealed notebook containing 24 encrypted records.
+- A SHA-256 checksum for every encrypted notebook record.
+
+The notebook records cannot be decrypted independently. Each record depends on the answer recovered from the previous record.
+
+Therefore, the challenge is designed as a sequential decryption chain:
+
+**Calibration → Initial Token → Page 1 → Page 2 → ... → Page 24 → Flag**
+
+The important observation was that the JSON file already described the encryption and decryption mechanism. The difficult part was recovering the correct answer for each mathematical and algorithmic problem.
+
+---
+
+## 2. Initial Calibration
+
+Before decrypting the notebook, the four calibration datasets had to be solved.
+
+Each dataset required a different mathematical technique.
+
+### Calibration 1 – Linear Register
+
+The first dataset described a linear transformation over the finite field:
+
+`GF(257)`
+
+Each input contained six values, and each output contained four values.
+
+The transformation was:
+
+`y = A × x mod 257`
+
+Where:
+- `A` is an unknown 4 × 6 matrix.
+- `x` is the input vector.
+- `y` is the observed output vector.
+
+Some output values were marked as `null`, representing erased observations.
+
+**Approach:**
+1. Construct the system of linear equations.
+2. Use the available non-erased observations.
+3. Solve for each unknown matrix row independently.
+4. Verify the recovered matrix against all available calibration observations.
+
+The resulting matrix was the first calibration answer.
+
+### Calibration 2 – Damaged Polynomial
+
+The second dataset contained polynomial evaluations over:
+
+`GF(65537)`
+
+The polynomial had a maximum degree of six, and exactly five observations were corrupted.
+
+A standard polynomial interpolation approach would fail because some observations were incorrect.
+
+**Approach: Berlekamp–Welch Algorithm**
+
+The Berlekamp–Welch algorithm handles polynomial reconstruction in the presence of errors.
+
+It introduces:
+- An unknown polynomial `P(x)`.
+- An error-locator polynomial `E(x)`.
+
+The algorithm solves:
+
+`Q(x) = P(x) × E(x)`
+
+Using the available observations, it reconstructs the original polynomial and identifies the corrupted rows.
+
+The answer contains:
+- Seven polynomial coefficients, in constant-first order.
+- The sorted zero-based indices of the five corrupted observations.
+
+### Calibration 3 – Residue Seal
+
+The third dataset provided several modular congruences.
+
+The objective was to recover the smallest non-negative integer satisfying all the given residues.
+
+**Approach: Chinese Remainder Theorem (CRT)**
+
+For congruences of the form:
+
+`x ≡ r1 (mod m1)`  
+`x ≡ r2 (mod m2)`  
+`...`
+
+The Chinese Remainder Theorem combines the individual congruences into one solution modulo the product of the moduli.
+
+The least non-negative solution was used as the third answer.
+
+### Calibration 4 – Subset Moments
+
+The final calibration dataset provided:
+- Twelve elements.
+- Six required power moments.
+- Exactly six selected elements.
+
+The objective was to identify the six original indices.
+
+The constraints were:
+
+`Σ xᵏ ≡ moment[k] (mod 257)`
+
+for powers one through six.
+
+**Approach:**
+1. Enumerate combinations of six elements.
+2. Calculate their first six power sums.
+3. Reduce the sums modulo 257.
+4. Compare them against the supplied moments.
+5. Retain the matching combination.
+
+This produced the fourth calibration answer.
+
+---
+
+## 3. Generating the Initial Token
+
+After solving all four calibration datasets, their answers had to be combined into one JSON array.
+
+The important requirement was canonical JSON serialization.
+
+The serialization used:
+- No unnecessary whitespace.
+- ASCII encoding.
+- Compact separators.
+- Original answer ordering.
+
+Conceptually:
+
+`answers = [answer1, answer2, answer3, answer4]`
+
+Then:
+
+`serialized = json.dumps(answers, separators=(',', ':'), ensure_ascii=True)`
+
+The initial token was:
+
+`SHA256(serialized)`
+
+The resulting lowercase hexadecimal digest became the initial `previous_answer`.
+
+This detail was critical because even a small serialization difference would produce a completely different SHA-256 digest.
+
+---
+
+## 4. Understanding the Notebook Encryption
+
+The JSON file described how every notebook record was encrypted.
+
+The notebook contained a salt:
+
+`346bd15ff5bc0cbaf0a497a99a4772e8`
+
+For each record number `n`, the decryption key was generated as:
+
+`key = SHA256(UTF8(previous_answer) || salt_bytes)`
+
+The encrypted body was Base64 encoded.
+
+The keystream was generated using HMAC-SHA256:
+
+`HMAC-SHA256(key, uint16_be(n) || uint32_be(counter))`
+
+The counter started at zero.
+
+Multiple HMAC outputs were concatenated until enough keystream bytes were available.
+
+The decryption procedure was:
+
+1. Decode the encrypted body from Base64.
+2. Generate the SHA-256-derived key.
+3. Generate the HMAC-SHA256 keystream.
+4. XOR the encrypted bytes with the keystream.
+5. Decompress the resulting data using zlib.
+6. Calculate SHA-256 of the decompressed plaintext.
+7. Compare it with the checksum supplied in the JSON file.
+
+If the checksum matched, the plaintext was accepted.
+
+### Important Observation
+
+The encryption uses a chained dependency.
+
+After successfully decrypting a page, its mathematical or algorithmic problem must be solved.
+
+The exact canonical answer becomes the key input for the next page.
+
+Therefore:
+
+`previous_answer = answer_from_previous_page`
+
+No trailing newline or additional formatting is allowed.
+
+---
+
+## 5. Solving the 24 Notebook Records
+
+Each decrypted record introduced a different mathematical, cryptographic, or algorithmic problem.
+
+The following techniques were used throughout the notebook.
+
+### Page 1 – Affine Transformation over GF(31)
+
+The first page contained a six-channel affine transformation.
+
+The objective was to recover the transformation parameters despite corrupted calibration samples.
+
+**Techniques:**
+- RANSAC.
+- Finite-field linear algebra.
+- Affine matrix inversion.
+- Feedback-based decryption.
+- CRC32 verification.
+
+The channel labels also had to be mapped into their canonical order.
+
+After recovering the transformation, the captured values were inverted and decoded.
+
+The corrupted calibration identifiers were included in the canonical answer.
+
+### Page 2 – Linear Recurrence
+
+This page described an unknown recurrence of order eleven over a modular field.
+
+The objective was to recover the recurrence coefficients and predict future values.
+
+**Techniques:**
+- Linear equation construction.
+- RANSAC.
+- Modular arithmetic.
+- Sequence forecasting.
+
+An important complication was that a corrupted observation could invalidate subsequent equations because later observations depended on earlier sequence values.
+
+Only valid equation prefixes were used during recovery.
+
+The recovered recurrence was then used to generate the required forecast.
+
+### Page 3 – Binary Affine Transformation
+
+The third page used a 20-bit affine transformation over GF(2).
+
+Each output bit was calculated using:
+
+`y[i] = parity(mask[i] & x) XOR constant[i]`
+
+**Techniques:**
+- Bitwise linear algebra.
+- GF(2) matrix reconstruction.
+- Matrix inversion.
+- Bit manipulation.
+
+The recovered transformation was inverted to obtain the original values.
+
+The decoded values were represented as five-character lowercase hexadecimal strings.
+
+### Page 4 – Polynomial Reconstruction
+
+This record involved two unknown degree-eight polynomials.
+
+The observations contained unordered pairs of polynomial evaluations and corrupted rows.
+
+**Techniques:**
+- Modular polynomial arithmetic.
+- Berlekamp–Welch.
+- Polynomial factorization.
+- Discriminant reconstruction.
+- Lexicographic ordering.
+
+The two original polynomial coefficient vectors were reconstructed and ordered according to the challenge specification.
+
+The corrupted observation points were also identified.
+
+### Page 5 – Graph Reconstruction
+
+This page contained a graph with 55 nodes and pairwise modular edge differences.
+
+Some edge readings were corrupted.
+
+The objective was to recover the node phases.
+
+**Techniques:**
+- Graph theory.
+- Cycle consistency.
+- Triangle analysis.
+- Breadth-first search.
+
+For a correct edge, the modular differences remained consistent across graph cycles.
+
+Triangle consistency was used to distinguish valid edges from corrupted readings.
+
+A BFS traversal then reconstructed the node phases relative to the anchor.
+
+### Page 6 – Multi-Channel Calibration and CRT
+
+This page involved multiple channels with individual affine calibration parameters.
+
+Each channel had a different modulus.
+
+**Techniques:**
+- Modular affine transformations.
+- Calibration recovery.
+- Outlier detection.
+- Chinese Remainder Theorem.
+
+After recovering each channel's calibration parameters, the captured values were converted into modular residues.
+
+The CRT combined the residues into a single integer.
+
+The reconstructed integer was validated against the channel observations.
+
+### Page 7 – Weighted Context-Free Grammar
+
+The seventh page involved parsing a sequence using a weighted grammar.
+
+The objective was to find the minimum-cost valid parse tree.
+
+**Techniques:**
+- Dynamic programming.
+- Interval parsing.
+- Weighted grammar evaluation.
+- Lexicographic tie-breaking.
+
+The solution used an interval-based dynamic programming table.
+
+Each state represented the minimum cost of parsing a particular interval using a particular nonterminal.
+
+The final result included both the minimum cost and the serialized parse tree.
+
+An important detail was preserving the actual terminal value in leaf serialization rather than replacing every leaf with zero.
+
+### Page 8 – Nonlinear Boolean Transformation
+
+This page described a triangular nonlinear Boolean transformation.
+
+Each output bit depended on:
+- Its corresponding input bit.
+- An affine expression involving lower-order bits.
+- One quadratic interaction term.
+
+**Techniques:**
+- Boolean algebra.
+- GF(2) linear systems.
+- Quadratic-term recovery.
+- Sequential bit reconstruction.
+
+The transformation was recovered one bit at a time.
+
+Because the transformation was triangular, previously recovered input bits could be used to reconstruct subsequent bits.
+
+The recovered values were packed into bytes and validated using SHA-256.
+
+### Page 9 – Subset Reconstruction
+
+This page required selecting fifteen elements from a set of 34 elements.
+
+The subset had to satisfy both a weighted sum and a sum-of-cubes condition.
+
+**Technique: Meet-in-the-Middle**
+
+The set was divided into two groups of 17 elements.
+
+Subsets from both halves were enumerated independently.
+
+Their counts, weighted sums, and cube sums were stored and matched.
+
+This reduced the search complexity compared with directly enumerating every possible fifteen-element combination.
+
+### Page 10 – Unknown Modular Recurrence
+
+This page described a recurrence involving:
+- An unknown multiplier.
+- A periodic key sequence.
+- An initial state.
+- A modular transformation.
+
+The recurrence was:
+
+`c[i] = m[i] + k[i mod period] + a × c[i-1] mod 251`
+
+**Approach:**
+1. Test possible periods.
+2. Test possible multiplier values.
+3. Calculate residuals for each candidate.
+4. Recover the most likely periodic key values.
+5. Recover the initial state.
+6. Decode the captured sequence.
+
+A corrupted observation could affect more than one equation because the previous state was reused.
+
+The correct parameters were identified through residual consistency.
+
+### Page 11 – Nibble Feistel Cipher
+
+This page contained a small Feistel-style encryption system operating on two nibbles.
+
+The transformations were:
+
+`L' = L XOR F(R)`
+
+`R' = R XOR G(L')`
+
+The unknown lookup tables `F` and `G` were recovered using calibration probes.
+
+The Feistel transformation was then reversed to recover the original bytes.
+
+The decoded plaintext was validated using SHA-256.
+
+### Page 12 – Modular Linear Systems
+
+This page contained several linear systems over different prime moduli.
+
+Each system included corrupted observations.
+
+**Techniques:**
+- Modular Gaussian elimination.
+- Subset selection.
+- Outlier detection.
+- Chinese Remainder Theorem.
+
+For each modulus, candidate solutions were generated from subsets of five rows.
+
+The candidate satisfying the largest number of observations was selected.
+
+The recovered residues were then combined using CRT.
+
+### Page 13 – Stateful Modular Transformation
+
+The transformation involved a changing internal state:
+
+`y[i] = a × x[i] + b + S[i]`
+
+`S[i+1] = 3 × S[i] + 5 × x[i] + y[i]`
+
+The state could not be ignored because each output depended on the previous state.
+
+By eliminating the state variable, the recurrence could be expressed using observable values.
+
+The resulting equations were solved to recover the unknown parameters.
+
+The captured sequence was then decrypted by updating the state after every decoded value.
+
+### Page 14 – Polynomial Root Recovery
+
+This page contained a degree-nine polynomial over GF(257).
+
+Some polynomial observations were corrupted.
+
+**Techniques:**
+- Berlekamp–Welch.
+- Finite-field polynomial reconstruction.
+- Root enumeration.
+
+After reconstructing the polynomial, its roots were evaluated over the finite field.
+
+The resulting roots were returned in the required canonical format.
+
+### Page 15 – AES Finite-Field Affine Transformation
+
+This page involved a seven-dimensional affine transformation over GF(256).
+
+The field used the AES irreducible polynomial:
+
+`0x11b`
+
+The transformation contained:
+- A 7 × 7 matrix.
+- A bias vector.
+- Corrupted calibration observations.
+
+**Techniques:**
+- GF(256) arithmetic.
+- RANSAC.
+- Matrix inversion.
+- Byte-level reconstruction.
+
+The original seven-byte vectors were recovered by inverting the affine transformation.
+
+The reconstructed bytes were combined and checked using SHA-256.
+
+### Page 16 – Modular Recurrence Reconstruction
+
+This page involved an order-nine recurrence over GF(257).
+
+The objective was to recover the recurrence coefficients and reconstruct the beginning of a sequence from its final values.
+
+**Techniques:**
+- Modular linear algebra.
+- RANSAC.
+- Recurrence inversion.
+- Backward sequence reconstruction.
+
+After recovering the coefficients, the recurrence was reversed to reconstruct the earlier sequence values.
+
+The first nine reconstructed values formed the required answer.
+
+### Page 17 – Variable-Length Lexicon
+
+This page described an unknown prefix-free encoding system.
+
+Each symbol was represented by a lexeme of variable length.
+
+The examples provided symbol glosses and their corresponding encoded strings.
+
+**Approach:**
+1. Determine the length of each symbol's lexeme using the example equations.
+2. Solve the resulting integer linear system.
+3. Split the encoded examples using the recovered lengths.
+4. Recover the lexeme assigned to each symbol.
+5. Validate the prefix-free property.
+6. Decode the long inscription.
+
+The answer contained the decoded symbol sequence and the lexemes in the supplied symbol order.
+
+### Page 18 – Integer Polynomial Regression
+
+This page contained six input features and an unknown polynomial model.
+
+The model included:
+- An intercept.
+- Six linear coefficients.
+- Exactly one pairwise interaction term.
+
+Fourteen observations were corrupted.
+
+**Techniques:**
+- RANSAC.
+- Integer regression.
+- Candidate interaction testing.
+- Exact residual verification.
+
+All possible pairwise interaction terms were tested.
+
+For each candidate, a regression system was constructed and evaluated against the observations.
+
+The model with the correct interaction term and maximum number of exact matches was selected.
+
+### Page 19 – Binary Image Reconstruction
+
+This page represented a 169-bit binary image.
+
+Some cells were missing, and parity constraints were provided.
+
+**Techniques:**
+- GF(2) linear algebra.
+- XOR operations.
+- Gaussian elimination.
+
+The known cells were substituted into the parity equations.
+
+The remaining unknown cells formed a linear system over GF(2).
+
+Solving the system reconstructed the complete 169-bit image.
+
+The CRC32 checksum confirmed the reconstructed result.
+
+### Page 20 – Modular Exponentiation
+
+This page used the prime:
+
+`p = 65537`
+
+The base was 3, and each channel had an unknown odd exponent.
+
+Calibration values were used to recover the exponents.
+
+**Techniques:**
+- Discrete logarithms.
+- Modular exponentiation.
+- Modular multiplicative inverses.
+
+A discrete-log lookup table was constructed for the generator.
+
+Once the channel exponents were recovered, the target values could be reversed using modular exponentiation.
+
+The recovered symbols were converted into ASCII bytes and validated using SHA-256.
+
+### Page 21 – Quadratic Root Reconstruction
+
+This page involved unordered roots of quadratic equations over several prime moduli.
+
+The sum and product of the roots were known, but their order was ambiguous.
+
+Additional tags were supplied to identify the correct root.
+
+**Approach:**
+1. Recover the two possible roots modulo each prime.
+2. Evaluate the additional tag equations.
+3. Select the root satisfying both conditions.
+4. Combine the selected residues using CRT.
+
+The resulting integer became the canonical answer for the next record.
+
+### Pages 22–23 – Final Chained Records
+
+The final notebook records continued the same dependency mechanism.
+
+Each page had to be decrypted using the exact answer from the preceding record.
+
+The important validation requirements remained unchanged:
+
+- Correct page number.
+- Correct SHA-256-derived key.
+- Correct HMAC-SHA256 counter encoding.
+- Correct XOR operation.
+- Successful zlib decompression.
+- Matching plaintext SHA-256 checksum.
+
+The final records were processed sequentially rather than attempting to decrypt them independently.
+
+### Page 24 – Final Flag
+
+The final record was decrypted using the answer recovered from page 23.
+
+Unlike the earlier records, the final plaintext was not another mathematical problem.
+
+It contained the literal flag.
+
+---
+
+## 6. General Decryption Implementation
+
+The core decryption procedure can be represented in Python as follows:
+
+```python
+import hashlib
+import hmac
+import base64
+import struct
+import zlib
+
+
+def decrypt_record(page_number, body, previous_answer, salt):
+    # Derive the page key
+    key = hashlib.sha256(
+        previous_answer.encode("utf-8") + salt
+    ).digest()
+
+    encrypted = base64.b64decode(body)
+
+    # Generate HMAC-SHA256 keystream
+    keystream = b""
+    counter = 0
+
+    while len(keystream) < len(encrypted):
+        message = (
+            struct.pack(">H", page_number) +
+            struct.pack(">I", counter)
+        )
+
+        keystream += hmac.new(
+            key,
+            message,
+            hashlib.sha256
+        ).digest()
+
+        counter += 1
+
+    # XOR encrypted data with keystream
+    compressed = bytes(
+        a ^ b
+        for a, b in zip(encrypted, keystream)
+    )
+
+    # Decompress plaintext
+    plaintext = zlib.decompress(compressed)
+
+    return plaintext
+```
+
+After decryption, the plaintext checksum must be verified against the corresponding page's `sha256` field.
+
+The recovered answer must then be used as the next page's `previous_answer`.
+
+**Note:** The function above implements the common cryptographic layer. The individual mathematical solvers are separate because every notebook record has a different problem.
+
+---
+
+## 7. Verification Strategy
+
+The most important part of this challenge was avoiding incorrect answers propagating through the chain.
+
+Every decrypted page was checked using its supplied SHA-256 checksum.
+
+The verification process was:
+
+1. Recover the previous page's canonical answer.
+2. Generate the next page's key.
+3. Decrypt the page.
+4. Decompress the plaintext.
+5. Calculate its SHA-256 digest.
+6. Compare it against the expected digest.
+7. Solve the page's problem.
+8. Continue to the next page.
+
+A matching checksum provided strong confirmation that the decryption operation had produced the intended plaintext.
+
+This was especially important because an incorrect answer would generate an entirely different key for the next record.
+
+---
+
+## 8. Final Flag
+
+After successfully processing the chained notebook records, the final plaintext revealed the flag.
+
+**Flag:**
+
+`BYPASS_CTF{m3rcy_w45_n3v3r_4_num83r}`
+
+## 9. Key Takeaways
+
+This challenge combined several disciplines:
+
+- Finite-field arithmetic.
+- Linear algebra.
+- Polynomial reconstruction.
+- Error correction.
+- Chinese Remainder Theorem.
+- Graph theory.
+- Dynamic programming.
+- Boolean algebra.
+- Modular recurrence analysis.
+- Discrete logarithms.
+- HMAC-based keystream generation.
+- Sequential cryptographic decryption.
+
+The central lesson was that the encryption itself was not the only obstacle.
+
+The real challenge was maintaining an exact chain of mathematically correct answers. Every recovered answer became cryptographic input for the next record.
+
+**The most effective strategy was to solve, verify, and advance one record at a time.**
+
+
+---
+
+# 1. VANTAGE
+
+**Category:** Cryptography  
+**Challenge:** VANTAGE – Custom 128-bit Block Cipher  
+**Difficulty:** Unspecified  
+**Flag:**
+
+`BYPASS_CTF{4ff1n3_c1ph3r_f4k3_sb0x_l1n34r_br34k_129_qu3r13s}`
+
+## 1. Challenge Description
+
+VANTAGE is presented as a custom 128-bit block cipher featuring:
+
+- An 8-bit substitution box (S-box).
+- A GF(2⁸) MDS diffusion layer.
+- A 10-round key schedule.
+- A 128-bit master key.
+
+The challenge provides two files:
+
+- `cipher.py` – Public cipher implementation and specification.
+- `output.txt` – Captured nonce and ciphertext.
+
+The first 16 bytes of the encrypted message are known:
+
+`vantage-markets:`
+
+The objective is to exploit weaknesses in the cipher implementation, recover the master key, and decrypt the captured message.
+
+## 2. Vulnerability Analysis
+
+The primary vulnerability exists in the S-box implementation:
+
+```python
+SBOX = [
+    _rotl8(gmul(x, 0x03), 1)
+    for x in range(256)
+]
+```
+
+Although the S-box is a bijection, it is not cryptographically nonlinear.
+
+Multiplication by a constant in GF(2⁸) is a linear transformation over GF(2), and bit rotation is also linear.
+
+Consequently, the S-box satisfies:
+
+`SBOX(a XOR b) = SBOX(a) XOR SBOX(b)`
+
+This is a critical weakness because the confusion layer does not provide the intended nonlinear protection.
+
+The diffusion layer is also linear, as it consists entirely of GF(2⁸) multiplications and XOR operations.
+
+The complete encryption transformation is therefore affine with respect to the master-key bits.
+
+## 3. Exploitation Strategy
+
+The known plaintext provides the first keystream block.
+
+Since encryption uses counter mode:
+
+`Ciphertext = Plaintext XOR Keystream`
+
+Therefore:
+
+`Keystream = Ciphertext XOR Plaintext`
+
+The known 16-byte header provides all 128 bits of the first keystream block.
+
+Next, exploit the affine structure of the cipher.
+
+Let:
+
+- `F(K)` represent the first keystream block generated using key K.
+- `F(0)` represent the output with an all-zero master key.
+- `K` represent the unknown 128-bit master key.
+
+Because the encryption transformation is affine:
+
+`F(K) XOR F(0) = L(K)`
+
+Here, L is a linear transformation over GF(2).
+
+Evaluate the transformation using individual key-bit basis vectors to construct a system of 128 binary equations.
+
+Solve the resulting system using Gaussian elimination over GF(2).
+
+## 4. Master Key Recovery
+
+The recovered master key is:
+
+```text
+e1465c06b8db7076a432b2a2da2a971f
+```
+
+The resulting system has full rank (128), giving a unique solution.
+
+The recovered key also reproduces the known keystream block, confirming the recovery.
+
+## 5. Decryption
+
+Using the recovered master key and the supplied nonce, decrypt the complete ciphertext with the provided counter-mode implementation.
+
+The resulting plaintext is:
+
+```text
+vantage-markets:BYPASS_CTF{4ff1n3_c1ph3r_f4k3_sb0x_l1n34r_br34k_129_qu3r13s}
+```
+
+## 6. Final Flag
+
+```text
+BYPASS_CTF{4ff1n3_c1ph3r_f4k3_sb0x_l1n34r_br34k_129_qu3r13s}
+```
+
+## 7. Key Takeaways
+
+- A bijective S-box is not necessarily cryptographically secure.
+- A secure substitution layer must provide meaningful nonlinearity.
+- Linear transformations throughout a cipher can expose the master key to algebraic recovery.
+- Custom cryptographic algorithms should undergo rigorous cryptanalysis before deployment.
+
+
+---
+
+# 2. THE BREATH WE LOST
+
+**Category:** Steganography / Cryptography  
+**Challenge:** The Breath We Lost  
+**Author:** 4N5H-007  
+**Difficulty:** 100  
+**Flag:**
+
+`BYPASS_CTF{endure_and_survive}`
+
+## 1. Challenge Description
+
+The challenge describes an abandoned quarantine ward containing four radiographs and an unfamiliar transmission.
+
+The researcher leaves behind an important clue:
+
+"The vocabulary is not on any single plate. Ignore what the eye can see. Even the smallest traces can cancel one another out."
+
+The supplied transmission is:
+
+```text
+bat yak pin ape sun sun rut cup tin fin den
+elm net dew urn rag elm rut ash net dew rut
+sap urn rag vet ivy vet elm lid
+```
+
+The objective is to extract the hidden vocabulary from the four images and use it to decode the transmission.
+
+## 2. Initial Analysis
+
+The challenge provides four PNG images:
+
+- Patient_01.png
+- Patient_02.png
+- Patient_03.png
+- Patient_04.png
+
+The clue suggests that the information is distributed across multiple images.
+
+The phrase "smallest traces" points toward Least Significant Bit (LSB) steganography.
+
+The phrase "cancel one another out" suggests XOR operations.
+
+Therefore, the investigation focuses on extracting and combining the least significant bits of the image channels.
+
+## 3. LSB Extraction and XOR
+
+All four radiographs have identical dimensions.
+
+The least significant bit of the red channel is extracted from each image.
+
+The resulting bitplanes are combined using bitwise XOR.
+
+Python implementation:
+
+```python
+import numpy as np
+from PIL import Image
+
+images = [
+    np.array(
+        Image.open(f"Patient_0{i}.png").convert("RGB")
+    )
+    for i in range(1, 5)
+]
+
+result = np.bitwise_xor.reduce([
+    image[:, :, 0] & 1
+    for image in images
+])
+
+Image.fromarray(
+    result * 255
+).save("recovered.png")
+```
+
+The resulting image reveals a hidden document.
+
+## 4. Recovering the Vocabulary
+
+The extracted document is titled:
+
+**QUARANTINE FIELD LEXICON**
+
+It contains a substitution dictionary mapping three-letter tokens to individual characters.
+
+The recovered lowercase mappings are:
+
+| Token | Character | Token | Character |
+|---|---|---|---|
+| ash | a | net | n |
+| bog | b | oak | o |
+| cap | c | pod | p |
+| dew | d | qat | q |
+| elm | e | rag | r |
+| fog | f | sap | s |
+| gap | g | tar | t |
+| hex | h | unn | u |
+| ivy | i | vet | v |
+| jan | j | web | w |
+| kit | k | axe | x |
+| log | l | yam | y |
+| mud | m | zip | z |
+
+The document also provides uppercase and special-character mappings:
+
+| Token | Character |
+|---|---|
+| ape | A |
+| bat | B |
+| cup | C |
+| fin | F |
+| pin | P |
+| sun | S |
+| tin | T |
+| yak | Y |
+| rut | _ |
+| den | { |
+| lid | } |
+
+The mapping is case-sensitive.
+
+## 5. Decoding the Transmission
+
+Using the recovered vocabulary, substitute each three-letter token with its corresponding character.
+
+The beginning:
+
+```text
+bat yak pin ape sun sun rut
+```
+
+Becomes:
+
+```text
+BYPASS_
+```
+
+Continuing the substitution across the complete transmission produces:
+
+```text
+BYPASS_CTF{endure_and_survive}
+```
+
+## 6. Final Flag
+
+```text
+BYPASS_CTF{endure_and_survive}
+```
+
+## 7. Key Takeaways
+
+- LSB steganography can conceal information inside seemingly ordinary images.
+- XOR operations can reveal information distributed across multiple carriers.
+- Identical image dimensions make bitplane combination straightforward.
+- Image metadata and visible content are not the only places where information can be hidden.
+
+
+---
+
+# 3. CROSSTALK
+
+**Category:** Network Forensics / Cryptography  
+**Challenge:** Crosstalk  
+**Author:** devjr  
+**Difficulty:** 200  
+**Flag:**
+
+`BYPASS_CTF{dns_txid_br34dcrumb_n0_s1gn4tur3_cr0ss_4rt1f4ct}`
+
+## 1. Challenge Description
+
+The challenge describes an endpoint beaconing network traffic while an encrypted binary blob remains on disk.
+
+Two files are provided:
+
+- `capture.pcap` – Captured network traffic.
+- `dump.bin` – Encrypted binary data.
+
+The challenge specifies that the binary file was encrypted using a SHA-256 counter-mode keystream.
+
+The keystream generation algorithm is:
+
+```python
+block_i = SHA256(
+    key + b"CTR" + i.to_bytes(4, "big")
+)
+```
+
+Each block produces 32 bytes.
+
+The important clue is:
+
+"The traffic carries a 16-byte key."
+
+The objective is to extract the key from the network capture and decrypt the binary file.
+
+## 2. Network Traffic Analysis
+
+The first step is to inspect the PCAP file and identify the communication protocol.
+
+The captured traffic contains DNS packets.
+
+DNS packets include a 16-bit Transaction ID (TXID) field.
+
+Each transaction ID consists of:
+
+- Upper 8 bits.
+- Lower 8 bits.
+
+Examining the transaction IDs reveals that their upper bytes contain an ASCII message.
+
+The extracted sequence is:
+
+```text
+55 53 45 5f 54 48 45 5f
+4c 4f 57 5f 49 44 53 21
+```
+
+Converting the hexadecimal bytes into ASCII produces:
+
+```text
+USE_THE_LOW_IDS!
+```
+
+This message provides the next extraction instruction.
+
+## 3. Recovering the Encryption Key
+
+The instruction indicates that the lower bytes of the DNS Transaction IDs contain the encryption key.
+
+Extract the lower byte from each of the 16 DNS packets in capture order.
+
+The recovered bytes are:
+
+```text
+32 85 e6 42 a1 af fb bb
+46 ff a9 74 9c eb e3 4a
+```
+
+Combining these bytes produces the 16-byte key:
+
+```text
+3285e642a1affbbb46ffa9749cebe34a
+```
+
+The key is now available for decrypting the binary blob.
+
+## 4. Understanding the Encryption
+
+The challenge uses a SHA-256-based counter-mode keystream.
+
+For every counter value:
+
+```python
+block_i = hashlib.sha256(
+    key + b"CTR" + i.to_bytes(4, "big")
+).digest()
+```
+
+Each SHA-256 digest generates 32 bytes of keystream.
+
+The generated blocks are concatenated until the complete length of `dump.bin` is covered.
+
+Decryption is performed using XOR:
+
+```text
+Plaintext = Ciphertext XOR Keystream
+```
+
+Since XOR is its own inverse, the same operation is used for encryption and decryption.
+
+## 5. Decryption Script
+
+The following Python implementation reproduces the decryption process:
+
+```python
+import hashlib
+
+key = bytes.fromhex(
+    "3285e642a1affbbb46ffa9749cebe34a"
+)
+
+with open("dump.bin", "rb") as f:
+    ciphertext = f.read()
+
+keystream = b""
+
+counter = 0
+
+while len(keystream) < len(ciphertext):
+    block = hashlib.sha256(
+        key
+        + b"CTR"
+        + counter.to_bytes(4, "big")
+    ).digest()
+
+    keystream += block
+    counter += 1
+
+plaintext = bytes(
+    a ^ b
+    for a, b in zip(ciphertext, keystream)
+)
+
+with open("decrypted.bin", "wb") as f:
+    f.write(plaintext)
+
+print(plaintext)
+```
+
+## 6. Extracting the Flag
+
+After decryption, searching the recovered plaintext reveals the flag:
+
+```text
+BYPASS_CTF{dns_txid_br34dcrumb_n0_s1gn4tur3_cr0ss_4rt1f4ct}
+```
+
+The decrypted content confirms that the recovered DNS Transaction ID bytes were the correct encryption key.
+
+## 7. Final Flag
+
+```text
+BYPASS_CTF{dns_txid_br34dcrumb_n0_s1gn4tur3_cr0ss_4rt1f4ct}
+```
+
+## 8. Key Takeaways
+
+- DNS Transaction IDs can carry covert information.
+- Packet metadata can contain information that is not immediately visible in DNS query names.
+- Network traffic analysis can reveal cryptographic material.
+- SHA-256 counter-mode keystream generation is straightforward to reproduce when the key and counter construction are known.
+- XOR-based encryption provides no confidentiality if its keystream is recovered.
